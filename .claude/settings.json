@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "WebFetch|WebSearch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && uv run --quiet qa hook",
+            "timeout": 30,
+            "onFailure": "block",
+            "statusMessage": "情報源の基準を確認中"
+          }
+        ]
+      }
+    ]
+  }
+}

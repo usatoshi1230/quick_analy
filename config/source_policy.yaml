@@ -1,0 +1,169 @@
+# 情報源の基準（docs/agent_spec.md 2.8）
+# ドメインは後方一致で照合する（サブドメインも対象）。複数の一覧に当たるときは、最も長く一致したものを採る。
+# 一覧に無いサイトは、エージェントが発信者の種別と理由を書いて等級を付け、最終確認で担当者が見る。
+version: 1
+
+# フックの動作
+hook:
+  enforce_fetch: true     # 対象外のサイトの取得を拒否する
+  enforce_search: true    # Web 検索に除外指定（blocked_domains）が付いていなければ拒否する
+
+# 掲載日不明でも、「同社は〜としている」の主張にだけ使える発信者の種別（仕様書 2.8）。
+# 当事者自身の公式サイトのページに限る。数値の比較、動きの判断、結論サマリーの根拠には使わない。
+undated_claim:
+  publisher_types: [当事者]
+
+# 対象外：誰でも審査なく投稿できる場。検索から除き、取得もしない
+blocked:
+  - note.com
+  - note.mu
+  - qiita.com
+  - zenn.dev
+  - hatenablog.com
+  - hatenablog.jp
+  - hateblo.jp
+  - hatenadiary.com
+  - hatenadiary.jp
+  - medium.com
+  - substack.com
+  - ameblo.jp
+  - livedoor.blog
+  - blog.livedoor.jp
+  - fc2.com
+  - blogspot.com
+  - wordpress.com
+  - tumblr.com
+  - x.com
+  - twitter.com
+  - facebook.com
+  - instagram.com
+  - linkedin.com
+  - threads.net
+  - reddit.com
+  - quora.com
+  - chiebukuro.yahoo.co.jp
+  - oshiete.goo.ne.jp
+  - okwave.jp
+  - teratail.com
+  - stackexchange.com
+  - 5ch.net
+  - togetter.com
+  - slideshare.net
+  - speakerdeck.com
+
+# C（手がかり）：読んでよいが、出典にしない
+leads:
+  - wikipedia.org
+  - wikiwand.com
+  - kotobank.jp
+  - weblio.jp
+  - statista.com
+  - researchgate.net
+  - arxiv.org
+  - chemrxiv.org
+  - biorxiv.org
+  - medrxiv.org
+  - techrxiv.org
+  - ssrn.com
+
+# 査読前論文の置き場。依頼で「査読前論文を出典にできる」としたときは B として扱う
+preprint:
+  - arxiv.org
+  - chemrxiv.org
+  - biorxiv.org
+  - medrxiv.org
+  - techrxiv.org
+  - ssrn.com
+
+# A：公的機関、標準化団体・業界団体、査読を経た研究
+grade_a:
+  # 官公庁・公的機関
+  - go.jp
+  - lg.jp
+  - gov
+  - gov.uk
+  - go.kr
+  - gov.tw
+  - gov.cn
+  - europa.eu
+  - wipo.int
+  - epo.org
+  - oecd.org
+  - iea.org
+  - itu.int
+  # 標準化団体・業界団体
+  - iso.org
+  - iec.ch
+  - ieee.org
+  - semi.org
+  - jeita.or.jp
+  - seaj.or.jp
+  - jisc.go.jp
+  # 学術（査読付き論文、学会）
+  - nature.com
+  - science.org
+  - sciencedirect.com
+  - springer.com
+  - wiley.com
+  - acs.org
+  - rsc.org
+  - iop.org
+  - aip.org
+  - mdpi.com
+  - acm.org
+  - spiedigitallibrary.org
+  - jsap.or.jp
+  - doi.org
+
+# B：編集責任のある媒体、調査機関
+grade_b:
+  # 全国紙・通信社
+  - nikkei.com
+  - asahi.com
+  - yomiuri.co.jp
+  - mainichi.jp
+  - sankei.com
+  - jiji.com
+  - nhk.or.jp
+  - reuters.com
+  - bloomberg.com
+  - bloomberg.co.jp
+  - wsj.com
+  - ft.com
+  - nytimes.com
+  - apnews.com
+  - bbc.com
+  - cnbc.com
+  - economist.com
+  # 業界専門誌
+  - nikkan.co.jp
+  - newswitch.jp
+  - itmedia.co.jp
+  - eetimes.com
+  - semiengineering.com
+  - semiconductor-digest.com
+  - spectrum.ieee.org
+  - impress.co.jp
+  - news.mynavi.jp
+  - chemicaldaily.co.jp
+  - sangyo-times.jp
+  - digitimes.com
+  - toyokeizai.net
+  - diamond.jp
+  # 調査会社（公開資料）
+  - fuji-keizai.co.jp
+  - yano.co.jp
+  - yolegroup.com
+  - gartner.com
+  - idc.com
+  - trendforce.com
+  - counterpointresearch.com
+
+# プレスリリースの配信サイト：発信者が当事者なら A
+release_wires:
+  - prtimes.jp
+  - businesswire.com
+  - prnewswire.com
+  - globenewswire.com
+  - atpress.ne.jp
+  - kyodonewsprwire.jp

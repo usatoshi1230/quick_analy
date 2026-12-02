@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ meta.theme }}｜技術動向の一次分析</title>
+<style>
+{% include "_style.css" %}
+</style>
+</head>
+<body>
+{% macro render_blocks(blocks) %}
+{% for b in blocks %}
+{% if b.type == "p" %}
+<p{% if b.layer_key == "implication" %} class="implication"{% endif %}>{{ b.html }}</p>
+{% elif b.type == "list" %}
+<ul class="pts">{% for it in b["items"] %}<li>{{ it }}</li>{% endfor %}</ul>
+{% elif b.type == "box" %}
+<div class="box"><div class="t">{{ b.title or "突き合わせると分かること" }}</div><p>{{ b.html }}</p></div>
+{% elif b.type == "figure" %}
+<figure id="fig-{{ b.id }}">
+  {% if b.title %}<div class="t">{{ b.title }}</div>{% endif %}
+  <div class="frame">{{ b.svg }}</div>
+  <figcaption>{{ b.id }}{% if b.note %}｜{{ b.note }}{% endif %}</figcaption>
+</figure>
+{% elif b.type == "table" %}
+<div class="tablewrap">
+  {% if b.title %}<div class="t">{{ b.title }}</div>{% endif %}
+  <table>
+    <thead><tr>{% for c in b.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in b.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table>
+  {% if b.note or b.id %}<figcaption>{{ b.id }}{% if b.note %}{% if b.id %}｜{% endif %}{{ b.note }}{% endif %}</figcaption>{% endif %}
+</div>
+{% endif %}
+{% endfor %}
+{% endmacro %}
+<main>
+<header class="cover">
+  <div class="kind">技術動向の一次分析</div>
+  <h1>{{ meta.theme }}</h1>
+  <div class="meta"><span>作成日 {{ meta.date }}</span><span>実行 ID {{ meta.run_id }}</span>{% if meta.author %}<span>{{ meta.author }}</span>{% endif %}</div>
+</header>
+
+<section class="summary" id="summary">
+  <h2>結論サマリー</h2>
+  <p class="question"><b>依頼の問い</b>　{{ summary.question }}</p>
+  <div class="answer">{% for a in summary.answer %}<p>{{ a.html }}</p>{% endfor %}</div>
+  <div class="pillars">
+    {% for p in summary.pillars %}<div><span class="n">根拠 {{ loop.index }}</span>{{ p.html }}</div>{% endfor %}
+  </div>
+  <dl class="facts">
+    <dt>技術の現在地</dt><dd>{{ summary.stage.html }}</dd>
+    <dt>競争の状況</dt><dd>{{ summary.competition.html }}</dd>
+    <dt>次の一手</dt><dd><ol>{% for s in summary.next_steps %}<li>{{ s }}</li>{% endfor %}</ol></dd>
+  </dl>
+  <div class="confidence"><b>この分析の確からしさ</b>{% for c in summary.confidence %}<p>{{ c }}</p>{% endfor %}</div>
+</section>
+
+<nav class="toc" aria-label="目次">
+  <ol>
+    {% for ch in chapters %}<li><a href="#ch{{ ch.no }}">{{ ch.title }}</a></li>{% endfor %}
+    <li><a href="#appendix-A">付録</a></li>
+  </ol>
+</nav>
+
+{% for ch in chapters %}
+<section class="chapter" id="ch{{ ch.no }}">
+  <div class="label">第 {{ ch.no }} 章｜{{ ch.question }}</div>
+  <h2>{{ ch.title }}</h2>
+  <div class="lead">{{ ch.answer }}</div>
+  {{ render_blocks(ch.blocks) }}
+  <div class="caveat"><b>確からしさと留意点</b>　{{ ch.caveat }}</div>
+</section>
+{% endfor %}
+
+<section class="appendix" id="appendix-A">
+  <h2>付録 A　調査の方法と範囲</h2>
+  {{ render_blocks(appendix_a) }}
+  <dl>
+    <dt>対象期間</dt><dd>{{ method.period.from }}〜{{ method.period.to }} 年（{{ method.period.last_full_year + 1 if method.period.last_full_year is defined else "" }} 年以降は未公開の出願を含む）</dd>
+    <dt>特許データベース</dt><dd>{{ method.db }}（検索日 {{ method.searched_on }}）</dd>
+    <dt>非特許の出典</dt><dd>{{ method.n_sources }} 件（日付のある A {{ method.n_a }} 件、B {{ method.n_b }} 件、掲載日不明の当事者の出典 {{ method.n_undated }} 件）。等級をエージェントが判定したもの {{ method.n_llm }} 件</dd>
+    <dt>所見の照合</dt><dd>{% set v = method.verify %}出典のある所見 {{ v.findings }} 件のうち、{{ v.ok + v.fixed }} 件を、調べた担当とは別の担当が出典の本文と照合した（うち {{ v.fixed }} 件は、照合の結果に合わせて文を直した）。{% if v.none + v.changed %}照合していない所見が {{ v.none + v.changed }} 件ある。{% endif %}{% if v.unreadable %}出典を開けず確かめられなかった所見が {{ v.unreadable }} 件ある。{% endif %}</dd>
+    <dt>情報源の基準</dt><dd>発信者と責任の所在が明確な公開情報だけを出典にした。A は当事者の公式発表・公的機関・規格・査読を経た研究、B は編集責任のある媒体と調査機関。手がかりにとどめたもの {{ method.n_leads }} 件、対象外として除いたもの {{ method.n_excluded }} 件</dd>
+    <dt>分類とラベル付け</dt><dd>課題・解決手段・用途の分類軸の定義と、文献ごとのラベル付けは LLM が行った。個々の文献の分類には誤りが含まれ得る</dd>
+  </dl>
+</section>
+
+<section class="appendix" id="appendix-B">
+  <h2>付録 B　検索式と母集団</h2>
+  <h3>検索式</h3>
+  <pre class="query">{{ search.query or "（search_log.yaml に記録が無い）" }}</pre>
+  <dl>
+    <dt>ヒット件数</dt><dd>{{ search.hits }}{% if search.family_setting %}（{{ search.family_setting }}）{% endif %}</dd>
+    <dt>取込後の件数</dt><dd>{{ search.families }} 件（数える単位：{{ search.unit }}）。ノイズとして除いたもの {{ search.population.excluded_as_noise }} 件、集計の対象 {{ search.population.families }} 件、ラベル付きの文献 {{ search.population.labeled }} 件{% if search.dropped_no_text %}。名称も要約も無い行 {{ search.dropped_no_text }} 件は取込のときに除いた{% endif %}{% if search.truncated %}。上限の {{ search.max_families }} 件を超えたため、新しいものから絞った{% endif %}</dd>
+    <dt>推定適合率</dt><dd>{{ search.precision }}</dd>
+    <dt>出願人の扱い</dt><dd>{{ search.applicant_source }}</dd>
+    <dt>アンカー出願人</dt><dd>含まれていた：{{ search.anchors.found | join("、") or "—" }}{% if search.anchors.missing %}。見当たらない：{{ search.anchors.missing | join("、") }}{% endif %}</dd>
+  </dl>
+  <h3>投入されたリスト</h3>
+  <table>
+    <thead><tr><th>ファイル</th><th>種類</th><th>行数</th><th>使えた項目</th></tr></thead>
+    <tbody>{% for f in search.files %}<tr><td>{{ f.file }}</td><td>{{ f.kind }}</td><td>{{ f.rows }}</td><td>{{ f.columns.values() | join("、") }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% if search.not_run %}
+  <h3>実行しなかった分析</h3>
+  <table>
+    <thead><tr><th>分析</th><th>理由</th></tr></thead>
+    <tbody>{% for p, name, note in search.not_run %}<tr><td>{{ p }} {{ name }}</td><td>{{ note }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  <h3>集計の注記</h3>
+  <table>
+    <thead><tr><th>分析</th><th>注記</th></tr></thead>
+    <tbody>{% for p, name, note in search.notes %}<tr><td>{{ p }} {{ name }}</td><td>{{ note }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <h3>集計表の一覧</h3>
+  <table>
+    <thead><tr><th>ID</th><th>内容</th><th>ファイル</th></tr></thead>
+    <tbody>{% for tid, title in search.tables %}<tr id="tbl-{{ tid }}"><td>{{ tid }}</td><td>{{ title }}</td><td>30_patent/tables/{{ tid }}.csv</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+
+<section class="appendix" id="appendix-C">
+  <h2>付録 C　分類の定義</h2>
+  {% for axis, labels in taxonomy.items() %}
+  <h3>{{ axis }}</h3>
+  <table>
+    <thead><tr><th>ラベル</th><th>定義</th><th>含む例</th><th>含まない例</th><th class="num">件数</th><th class="num">構成比(%)</th></tr></thead>
+    <tbody>{% for l in labels %}<tr><td>{{ l.name }}</td><td>{{ l.definition }}</td><td>{{ l.include }}</td><td>{{ l.exclude }}</td><td class="num">{{ l.count }}</td><td class="num">{{ l.share }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endfor %}
+</section>
+
+<section class="appendix" id="appendix-D">
+  <h2>付録 D　注目特許リスト</h2>
+  {% if notable.rows %}
+  <table>
+    <thead><tr>{% for c in notable.columns %}{% if c != "URL" %}<th>{{ c }}</th>{% endif %}{% endfor %}</tr></thead>
+    <tbody>{% for r in notable.rows %}<tr id="doc-{{ r[0] }}">{% for v in r %}{% if notable.columns[loop.index0] != "URL" %}<td>{{ v }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="missing">注目特許リストは作成されていない。</p>{% endif %}
+</section>
+
+<section class="appendix" id="appendix-E">
+  <h2>付録 E　仮説の検証結果</h2>
+  <table>
+    <thead><tr><th>ID</th><th>仮説</th><th>確かめた分析</th><th>判定</th><th>根拠</th></tr></thead>
+    <tbody>{% for h in hypotheses %}<tr><td>{{ h.id }}</td><td>{{ h.statement_html }}</td><td>{{ h.test | join("、") }}</td><td>{{ h.verdict or "未判定" }}</td><td>{{ h.evidence_html }}{% if h.note %} {{ h.note }}{% endif %}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+
+<section class="appendix" id="appendix-F">
+  <h2>付録 F　出典一覧</h2>
+  <table>
+    <thead><tr><th>ID</th><th>等級</th><th>題名</th><th>発信者（種別）</th><th>発行</th><th>取得</th><th>URL</th></tr></thead>
+    <tbody>{% for s in sources %}<tr id="src-{{ s.id }}"><td>{{ s.id }}</td><td><span class="grade">{{ s.grade }}</span>{% if s.graded_by == "llm" %}*{% endif %}{% if s.undated %}<span class="undated">掲載日不明</span>{% endif %}</td><td>{{ s.title }}</td><td>{{ s.publisher }}（{{ s.publisher_type }}）</td><td>{% if s.undated %}不明{% if s.first_archived %}<br>最古の保存 {{ s.first_archived }}{% endif %}{% else %}{{ s.published }}{% endif %}</td><td>{{ s.accessed }}</td><td class="url"><a href="{{ s.url }}">{{ s.url }}</a></td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="missing">* は、一覧に無いサイトのためエージェントが等級を判定した出典。</p>
+  <p class="missing">「掲載日不明」は、当事者の公式サイトのページで発行日が確認できなかったもの。「同社は〜としている」という主張にだけ使い、数値の比較や結論サマリーの根拠には使っていない。「最古の保存」は、Internet Archive が保存した最も古い日で、少なくともこの日には存在したことを示す（掲載日ではない）。</p>
+</section>
+
+<section class="appendix" id="appendix-G">
+  <h2>付録 G　限界と注意</h2>
+  {{ render_blocks(appendix_g) }}
+  {% if not_obtained %}
+  <h3>基準を満たす情報を取得できなかった項目</h3>
+  <table>
+    <thead><tr><th>項目</th><th>探した範囲</th></tr></thead>
+    <tbody>{% for n in not_obtained %}<tr><td>{{ n.item }} {{ n.name }}</td><td>{{ n.searched }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+</section>
+
+<footer>この資料は一次分析である。侵害・無効・FTO など、網羅性や法的判断が要る調査の代わりにはならない。</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,113 @@
+# 正規化と集計の設定（docs/agent_spec.md 4.5）。閾値はすべて初期値で、試行後に見直す。
+version: 1
+
+# --- 取込 ---
+family_priority: [JP, US, EP, WO]     # ファミリーの代表にする公報の国の優先順
+max_families: 3000                    # 取込の上限
+max_labeled: 1500                     # ラベル付けの上限
+max_missing_rate: 0.02                # 必須の項目の欠損率の基準
+min_merge_rate: 0.80                  # 複数のリストを突き合わせできた割合の基準
+owners_min_fill: 0.90                 # PatentSight の Owners を出願人として使う条件（埋まっている割合）
+unpublished_months: 18                # 検索日からこの月数以内の年は、未公開の出願があるものとして扱う
+max_period_years: 25                  # 図に出す年数の上限
+
+# --- 名寄せ：取り除く法人格 ---
+designators_ja:
+  - 株式会社
+  - 有限会社
+  - 合同会社
+  - 合資会社
+  - 合名会社
+  - (株)
+  - ㈱
+  - 国立大学法人
+  - 公立大学法人
+  - 学校法人
+  - 国立研究開発法人
+  - 独立行政法人
+  - 一般財団法人
+  - 公益財団法人
+  - 一般社団法人
+  - 公益社団法人
+  - インコーポレイテッド
+  - インコーポレーテッド
+  - コーポレイション
+  - コーポレーション
+  - リミテッド
+  - カンパニー
+  - エルエルシー
+  - ゲーエムベーハー
+  - 股份有限公司
+  - 有限責任公司
+  - 有限公司
+  - 주식회사
+designators_en:
+  - KABUSHIKI KAISHA
+  - CO LTD
+  - COMPANY LIMITED
+  - COMPANY
+  - CO
+  - LTD
+  - LIMITED
+  - INC
+  - INCORPORATED
+  - CORP
+  - CORPORATION
+  - GMBH
+  - AG
+  - SE
+  - SA
+  - SAS
+  - SPA
+  - SRL
+  - LLC
+  - LLP
+  - PLC
+  - BV
+  - NV
+  - AB
+  - OY
+  - KK
+  - PTE
+  - PTY
+
+# --- 出願人の種別（名称の規則。上位出願人はエージェントが確認する） ---
+public_org_patterns:
+  - 大学
+  - 大學
+  - 学院
+  - 研究機構
+  - 研究開発機構
+  - 技術総合研究所
+  - 科学院
+  - 研究院
+  - UNIVERSITY
+  - UNIV
+  - INSTITUTE OF TECHNOLOGY
+  - ACADEMY OF SCIENCES
+  - FRAUNHOFER
+  - NATIONAL LABORATORY
+  - NATIONAL INSTITUTE
+
+# --- 権利状態の読み替え（消滅 → 存続 → 係属 の順に、最初に当たったものを採る） ---
+legal_status:
+  dead: [消滅, 抹消, 失効, 満了, 拒絶, 取下, 放棄, 無効, 却下, 中断, 未請求, not in force, expired, lapsed, inactive, dead, withdrawn, rejected, revoked, abandoned, ceased]
+  alive: [権利維持, 権利存続, 存続, 登録, in force, active, granted, alive]
+  pending: [係属, 審査, 調査, 出願中, 公開, pending, examination, published]
+
+# --- 集計 ---
+recent_years: 5                       # 「直近」の年数（未公開分を含む年はこれに加える）
+recent_feature_years: 3               # P-10 の「直近」の年数
+concentration_window: 3               # P-04 の区間（年）
+top_applicants: 15                    # ランキングの表示数
+matrix_applicants: 10                 # 出願人 × ラベルの表に出す出願人数
+overlap_min_docs: 10                  # P-16：ラベル付きの文献がこの件数以上の出願人だけを対象にする
+overlap_high: 0.7                     # P-16：これ以上を「正面から競う」の候補にする
+overlap_low: 0.3                      # P-16：これ以下を「すみ分け」の候補にする
+hot_percentile: 0.9                   # P-08：件数がこの分位以上のセルを「激戦」とする
+sparse_max: 1                         # P-08：件数がこれ以下のセルを「手薄」の候補とする
+notable_patents: 15                   # P-11 の件数
+profile_applicants: 30                # 国籍・種別をエージェントが確認する出願人数
+screening_sample: 40                  # 母集団の点検に使う件数
+taxonomy_sample: 120                  # 分類軸の定義に使う件数
+batch_size: 50                        # ラベル付けの束の件数

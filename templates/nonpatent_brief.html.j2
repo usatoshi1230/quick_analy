@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ brief.theme }}｜速報（非特許情報）</title>
+<style>
+{% include "_style.css" %}
+</style>
+</head>
+<body>
+<main>
+<header class="cover">
+  <div class="kind">速報（非特許情報の調査結果）</div>
+  <h1>{{ brief.theme }}</h1>
+  <div class="meta"><span>作成日 {{ date }}</span><span>実行 ID {{ run_id }}</span><span>出典 {{ sources | length }} 件（日付のある A {{ n_a }}、B {{ n_b }}、掲載日不明 {{ n_undated }}）</span></div>
+</header>
+
+<section class="summary">
+  <h2>この速報について</h2>
+  <p>特許の分析に入る前の途中経過である。公開情報から分かったことと、これから特許で確かめることをまとめた。方向が違っていれば、この段階で知らせてほしい。</p>
+  <dl class="facts">
+    <dt>依頼の問い</dt><dd>{{ brief.core_question }}</dd>
+    {% if brief.interpretation %}<dt>テーマの解釈</dt><dd>{{ brief.interpretation }}</dd>{% endif %}
+    {% if brief.assumptions %}<dt>置いた前提</dt><dd><ul>{% for a in brief.assumptions %}<li>{{ a }}</li>{% endfor %}</ul></dd>{% endif %}
+  </dl>
+  {% if missing %}
+  <div class="box"><div class="t">{% if many_missing %}基準を満たす情報が取れなかった項目が多い{% else %}基準を満たす情報が取れなかった項目{% endif %}</div>
+  <ul class="pts">{% for m in missing %}<li><b>{{ m.item }} {{ m.name }}</b>　{{ m.searched }}</li>{% endfor %}</ul></div>
+  {% endif %}
+</section>
+
+{% for s in sections %}
+<section class="chapter">
+  <div class="label">{{ s.q }}</div>
+  <h2>{{ s.question }}</h2>
+  {% if s.findings %}
+  <ul class="pts">{% for f in s.findings %}<li>{{ f.html }}{% if f.layer == "解釈" %}（解釈）{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p class="missing">所見なし。</p>{% endif %}
+</section>
+{% endfor %}
+
+<section class="chapter">
+  <div class="label">次の段階</div>
+  <h2>これから特許で確かめること</h2>
+  <table>
+    <thead><tr><th>ID</th><th>仮説</th><th>特許に現れるはずの形</th></tr></thead>
+    <tbody>{% for h in hypotheses %}<tr><td>{{ h.id }}</td><td>{{ h.statement }}</td><td>{{ h.expect }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+
+<section class="appendix">
+  <h2>出典一覧</h2>
+  <table>
+    <thead><tr><th>ID</th><th>等級</th><th>題名</th><th>発信者（種別）</th><th>発行</th><th>URL</th></tr></thead>
+    <tbody>{% for s in sources %}<tr id="src-{{ s.id }}"><td>{{ s.id }}</td><td><span class="grade">{{ s.grade }}</span>{% if s.undated %}<span class="undated">掲載日不明</span>{% endif %}</td><td>{{ s.title }}</td><td>{{ s.publisher }}（{{ s.publisher_type }}）</td><td>{% if s.undated %}不明{% else %}{{ s.published }}{% endif %}</td><td class="url"><a href="{{ s.url }}">{{ s.url }}</a></td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+<footer>この資料は途中経過である。特許の分析と突き合わせた結果は、最終のレポートで報告する。</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# 実行フォルダは依頼テーマを含むので管理対象から外す
+runs/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store

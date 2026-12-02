@@ -1,0 +1,60 @@
+# 出願リストの列の対応（docs/agent_spec.md 4.4、4.5）
+# 項目ごとに、リスト側の列名の候補を優先順に並べる。照合のときは、全角半角・大文字小文字・空白の違いと、
+# 先頭の「pf_」「ps_」を無視する。判別できなかった列は qa ingest の結果に出るので、ここに 1 行足して対応させる。
+version: 1
+
+fields:
+  # --- 文献番号（どれか 1 つあればよい。複数のリストの突き合わせにも使う） ---
+  publication_number: [公開番号, 公報番号, 公開・公表番号, 公開公報番号, 文献番号, Publication Number, Publication No, PF data, patenfield]
+  registration_number: [登録番号, 特許番号, Patent Number, Grant Number]
+  application_number: [出願番号, Application Number, Application No]
+  family_key: [Patent Family]          # PatentSight：ファミリーの代表公報
+  family_id: [ファミリーID, INPADOCファミリーID, DOCDBファミリーID, パテントファミリーID, Family ID, Simple Family ID, INPADOC Family ID]
+
+  # --- 本文 ---
+  title: [名称, 発明の名称, 発明等の名称, Title]
+  abstract: [要約, Abstract]
+  claim_1: ["請求の範囲 トップクレーム (付与優先)", 請求項1, "請求の範囲 (付与優先)", 独立請求項, First Claim, Main Claim]
+  ai_summary: [AIサマリー 一文要約, AI要約, AIサマリー]
+  ai_problem: [AIサマリー 課題]
+  ai_application: [AIサマリー 用途]
+
+  # --- 出願人・発明者 ---
+  applicants: ["権利者/出願人横断 原語", "権利者/出願人横断", "出願人/権利者", 出願人・権利者, 出願人, 権利者, Applicants, Applicant, Assignee]
+  owners: [Owners, Owner, Ultimate Owners, Ultimate Owner]     # PatentSight：名寄せ済みの現在の権利者
+  inventors: [発明者横断, 発明者, Inventors]
+  applicant_country: [出願人国籍, 権利者国籍, 出願人国, 出願人住所国, Owner Country, Owners Country, Country of Owner, Owner Headquarters Country, Ultimate Owner Country, HQ Country]
+
+  # --- 日付 ---
+  priority_date: ["優先日 (DOCDB)", 優先日, 最先優先日, 優先権主張日, Priority Date, Earliest Priority Date]
+  filing_date: [出願日, Filing Date, Application Date]
+  publication_date: [公開日, 公開・公表日, 公報発行日, Publication Date]
+  priority_year: [優先年, Priority Year]
+  filing_year: [出願年, Filing Year]
+
+  # --- 分類・国 ---
+  country: [公開国, 発行国, Publication Country, Authority, Country]
+  ipc: [IPC, "IPC(最新)", 筆頭IPC]
+  cpc: [CPC]
+  fi: [FI]
+  f_terms: [Fターム]
+
+  # --- 引用・権利状態 ---
+  cited_by: [被引用数, 被引用回数, 被引用件数, 被引用文献数, 被引用特許数, Cited by, Citations Received, Forward Citations]
+  legal_status: ["リーガルステータス (JP|INPADOC)", リーガルステータス, 権利状態, 生死情報, ステータス, Legal Status]
+
+  # --- PatentSight の指標 ---
+  competitive_impact: [Competitive Impact]
+  technology_relevance: [Technology Relevance]
+  market_coverage: [Market Coverage]
+  patent_asset_index: [Patent Asset Index]
+
+  url: [URL, リンク]
+
+# 取込に必須の項目（各行は「どれか 1 つあればよい」組）
+required:
+  文献番号: [publication_number, registration_number, application_number, family_key]
+  名称: [title]
+  要約: [abstract]
+  出願人: [applicants, owners]
+  日付: [priority_date, filing_date, priority_year, filing_year]
