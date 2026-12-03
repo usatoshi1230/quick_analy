@@ -26,6 +26,15 @@ PDF は、端末に入っている Chrome か Edge で出力します。どち�
 uv run playwright install chromium
 ```
 
+## 同梱のスキル
+
+このフォルダで Claude Code を開くと、次の 2 つのスキルが使えます。ほかのスキルやプラグインは要りません。
+
+| スキル | 役割 |
+|---|---|
+| [quick-analy](.claude/skills/quick-analy/SKILL.md) | 依頼の整理からレポートまでの全工程 |
+| [patent-search-query](.claude/skills/patent-search-query/SKILL.md) | 検索式の設計（Patentfield のコマンド検索）。quick-analy の P2 が使う。単独でも使える |
+
 ## 使い方
 
 Claude Code をこのフォルダで開き、依頼文かテーマを渡します。
