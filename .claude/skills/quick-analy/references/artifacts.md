@@ -30,11 +30,14 @@
   "focus": ["Q5", "Q6", "Q7"],
   "relation": "手掛けている｜周辺技術を持つ｜新規｜不明",
   "own_company": null,
+  "profile": null,
   "scope": {"period": [2010, 2026], "regions": [], "applications": [], "exclude": []},
   "assumptions": ["依頼文から読み取れずに置いた前提"],
   "source_options": {"preprint_as_source": false}
 }
 ```
+
+`profile` は、レポートの構成（`uv run qa profiles` の ID。`simple`＝簡易版、`overview`＝俯瞰版）。null なら設定の既定を使う。
 
 `own_company` は、担当者が自社の位置を書いてほしいと言ったときだけ社名を入れる。`preprint_as_source` は、査読前論文が主な発表の場になっている分野のときだけ true にする。
 
@@ -181,6 +184,21 @@ family_setting: ファミリーごとに 1 件
 
 ラベルの名前は、レポートにそのまま出る。短く、非特許の所見で使った言葉に合わせる。`seed` は、種にした所見の ID（無ければ null）。
 
+**俯瞰版のとき** 課題のラベルに種類（`group`）を付け、テーマ固有の軸（`custom_axis` と `axes.custom`）を足す。
+
+```json
+{"schema_version": 1, "custom_axis": "工程", "axes": {
+  "problem": [{"name": "界面抵抗の低減", "definition": "…", "include": "…", "exclude": "…", "seed": "N5-1-02", "group": "性能"},
+              {"name": "量産性の向上", "definition": "…", "group": "量産性"},
+              {"name": "その他", "definition": "上のどれにも当たらないもの"}],
+  "solution": [],
+  "application": [],
+  "custom": [{"name": "原料合成", "definition": "…の工程に関する出願", "include": "…", "exclude": "…"},
+             {"name": "その他", "definition": "上のどれにも当たらないもの"}]}}
+```
+
+`group` は 3〜5 種類（性能／信頼性・安全／量産性／コストが基本）。「その他」のラベルには付けない。`custom_axis` は軸の名前で、図と表の見出しにそのまま出る。
+
 ## P3：`30_patent/labels/batch_NNN.jsonl`
 
 束（`batches/batch_NNN.jsonl`）と同じ名前で、1 行 1 文献。
@@ -188,6 +206,8 @@ family_setting: ファミリーごとに 1 件
 ```json
 {"doc_id": "JP2021123456", "relevant": "yes", "problem": ["界面抵抗の低減"], "solution": ["被覆層の形成"], "application": ["車載用電池"], "confidence": 0.8}
 ```
+
+テーマ固有の軸を定義したときは、`"custom": ["原料合成"]` を足す（最大 2 個）。
 
 ## P3：`30_patent/patent_findings.json`
 
@@ -265,6 +285,21 @@ family_setting: ファミリーごとに 1 件
 ```
 
 - 章は Q1〜Q8 の順に 8 章。
+- **俯瞰版のとき** 特許分析は、`type` が `step` のブロックで書く（書き方は report_writing.md の「俯瞰版」）。ステップは 1〜5 の順に、第 2 章に 1 つ、第 5 章に 2 つ、第 6 章に 2 つ置く。
+
+  ```json
+  {"type": "step", "no": 2, "question": "いま、どの課題に出願が寄っているか",
+   "title": "主張を 1 文で（見出しになる）",
+   "main": "F-P18-problem", "note": "母集団 842 件、2010〜2026 年",
+   "paras": [{"type": "p", "layer": "fact", "text": "主図と表から言えること [T-P18-problem]。"},
+             {"type": "p", "layer": "interpretation", "text": "読み [T-P20-hhi]。"}],
+   "supports": [{"id": "F-P07-problem", "role": "裏づけ", "text": "1 行の読み [T-P07-problem]。"},
+                {"id": "F-P18-solution", "role": "内訳", "text": "1 行の読み [T-P18-solution]。"},
+                {"id": "T-P21-themes", "role": "内訳", "text": "表も置ける（先頭の 8 行）[T-P21-themes]。"}],
+   "next": "次の問い（ステップ 5 では空にする）"}
+  ```
+
+  `role` は「裏づけ」「内訳」「留意」のどれか。`paras` には事実と解釈の段落を 1 つ以上ずつ入れる。同じ図を 2 回置かない。
 - 根拠 ID は、文の中に `[S-012]`（Web 出典）、`[T-P03]`（表）、`[F-P03]`（図）、`[D-JP2021123456]`（特許文献）の形で書く。句点の前に置く。
 - `table` ブロックは、`id` に集計表を指定すると先頭の `limit` 行を載せる（`columns` で列を選べる）。自分で組む表は `columns` と `rows` を書く。
 - 付録 B〜F は自動で作られる。付録 A と G は、ここに書いた本文に、集計と未取得の一覧が足される。
@@ -278,13 +313,16 @@ family_setting: ファミリーごとに 1 件
 特許文献にラベルを付ける。
 
 1. <run>/30_patent/taxonomy.json を読む。課題（problem）、解決手段（solution）、用途（application）の 3 軸のラベルと定義がある。
+   固有の軸：axes に custom があれば、それも軸の 1 つ（軸の名前は custom_axis）。
 2. <run>/30_patent/batches/batch_NNN.jsonl を読む。1 行が 1 文献（doc_id、名称、要約など）。
 3. 文献ごとに次を決める。
    - relevant：テーマ「<テーマと解釈>」に合うなら yes、周辺なら borderline、別の技術なら no。
    - problem、solution、application：それぞれ taxonomy.json のラベルの名前から最大 2 個。名前は一字一句そのまま使う。
      当てはまるものが無ければ「その他」。要約から読み取れないことを推測で付けない。
+   - 固有の軸：custom に、axes.custom のラベルの名前から最大 2 個（付け方は上と同じ）。
    - confidence：0〜1。
 4. 結果を <run>/30_patent/labels/batch_NNN.jsonl に、1 行 1 文献の JSON で書く。入力の全文献を、入力と同じ doc_id で出す。
    形：{"doc_id": "…", "relevant": "yes", "problem": ["…"], "solution": ["…"], "application": ["…"], "confidence": 0.8}
+   固有の軸：上の形に "custom": ["…"] を足す。
 5. 書いた行数だけを報告する。ほかのファイルは変更しない。
 ```

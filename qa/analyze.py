@@ -15,8 +15,8 @@ from pathlib import Path
 import pandas as pd
 
 from . import charts
-from .common import (AXES, OTHER, P_ANALYSES, SCHEMA_VERSION, QaError, Run, load_settings, read_json, read_jsonl,
-                     read_yaml, write_json)
+from .common import (AXES, CUSTOM, OTHER, P_ANALYSES, SCHEMA_VERSION, QaError, Run, load_settings, profile_of, read_json,
+                     read_jsonl, read_yaml, write_json)
 from .ingest import ApplicantNormalizer, load_corpus, parse_date
 from .models import LabelRow, Taxonomy, validate
 
@@ -30,11 +30,15 @@ def pct(a: float, b: float) -> float:
 class Out:
     """表・図の書き出しと、実行記録（analysis_manifest.json）。"""
 
-    def __init__(self, run: Run) -> None:
+    def __init__(self, run: Run, profile: dict) -> None:
         self.run = run
         self.tables, self.figures = run.patent / "tables", run.patent / "figures"
-        self.items: dict[str, dict] = {p: {"name": n, "required": req, "run": False, "tables": [], "figures": [],
-                                           "note": ""} for p, (n, req) in P_ANALYSES.items()}
+        req = set(profile.get("required", []))
+        self.items: dict[str, dict] = {p: {"name": P_ANALYSES[p][0], "required": p in req, "run": False, "tables": [],
+                                           "figures": [], "note": ""} for p in profile["analyses"]}
+
+    def want(self, pid: str) -> bool:
+        return pid in self.items
 
     def table(self, pid: str, tid: str, df: pd.DataFrame, title: str) -> None:
         self.tables.mkdir(parents=True, exist_ok=True)
@@ -42,8 +46,9 @@ class Out:
         self.items[pid]["run"] = True
         self.items[pid]["tables"].append({"id": tid, "title": title, "rows": len(df), "columns": list(df.columns)})
 
-    def figure(self, pid: str, fid: str, title: str) -> Path:
-        self.items[pid]["figures"].append({"id": fid, "title": title})
+    def figure(self, pid: str, fid: str, title: str, key: list | None = None) -> Path:
+        """key：図の中の番号と名前の対応（[番号, 名前, 色]）。レポートが図の下に一覧で出す。"""
+        self.items[pid]["figures"].append({"id": fid, "title": title, **({"key": key} if key else {})})
         return self.figures / f"{fid}.svg"
 
     def note(self, pid: str, text: str) -> None:
@@ -64,7 +69,8 @@ def load_labels(run: Run, corpus_ids: set[str]) -> tuple[pd.DataFrame, dict]:
     tax, errs = validate(Taxonomy, tax_raw)
     if errs:
         raise QaError("taxonomy.json の形が正しくない：" + "；".join(errs))
-    names = {ax: {lab.name for lab in tax.axes.get(ax, [])} for ax in AXES}
+    axes = {**AXES, **({CUSTOM: tax.custom_axis or "固有の軸"} if tax.axes.get(CUSTOM) else {})}
+    names = {ax: {lab.name for lab in tax.axes.get(ax, [])} for ax in axes}
     rows: dict[str, dict] = {}
     unknown: Counter = Counter()
     for f in files:
@@ -77,11 +83,11 @@ def load_labels(run: Run, corpus_ids: set[str]) -> tuple[pd.DataFrame, dict]:
                 info["unknown_docs"] += 1
                 continue
             rec = {"doc_id": row.doc_id, "relevant": row.relevant, "confidence": row.confidence}
-            for ax in AXES:
+            for ax in axes:
                 labs = []
                 for lab in getattr(row, ax)[:2]:
                     if lab not in names[ax]:
-                        unknown[f"{AXES[ax]}：{lab}"] += 1
+                        unknown[f"{axes[ax]}：{lab}"] += 1
                         lab = OTHER
                     if lab not in labs:
                         labs.append(lab)
@@ -102,15 +108,16 @@ def _window_stats(ex: pd.DataFrame) -> dict:
             "HHI": int(round(float((shares ** 2).sum()))), "出願人数": int(len(counts)), "延べ件数": total}
 
 
-def analyze(run: Run) -> dict:
+def analyze(run: Run, profile: str | None = None) -> dict:
     cfg = load_settings()
+    prof = profile_of(run, profile)
     font = charts.setup()
     df = load_corpus(run)
     stats = read_json(run.patent / "corpus_stats.json", {}) or {}
     usable = stats.get("usable", {})
     brief = read_json(run.request / "brief.json", {}) or {}
     slog = read_yaml(run.inbox / "search_log.yaml", {}) or {}
-    out = Out(run)
+    out = Out(run, prof)
     run.archive([run.patent / "analysis_manifest.json", run.patent / "tables"])
 
     # --- 期間の決め方（集計の規則）
@@ -529,8 +536,15 @@ def analyze(run: Run) -> dict:
     else:
         out.skip("P-15", "権利状態の列が無い")
 
+    # ------------------------------------------------------------------ 俯瞰版で足す分析（P-17〜P-25）
+    from .analyze_overview import NEW, run_overview
+    if any(out.want(p) for p in NEW):
+        run_overview(out, cfg, df, lab if labeled and not lab.empty else None, read_json(run.patent / "taxonomy.json", {}) or {},
+                     {"y_min": y_min, "last_full": last_full, "half": half, "recent_start": recent_start,
+                      "feature_start": feature_start, "starts": starts, "win": win}, usable, unit)
+
     manifest = {
-        "schema_version": SCHEMA_VERSION, "font": font,
+        "schema_version": SCHEMA_VERSION, "font": font, "profile": {"id": prof["id"], "name": prof["name"]},
         "period": {"from": y_min, "to": y_max, "last_full_year": last_full, "first_half": [y_min, half - 1],
                    "second_half": [half, last_full], "recent_from": recent_start, "recent_feature_from": feature_start,
                    "searched_on": searched.isoformat()},

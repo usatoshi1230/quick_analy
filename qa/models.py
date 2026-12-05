@@ -42,6 +42,7 @@ class Brief(Model):
     focus: list[str] = Field(min_length=1)
     relation: str = "不明"
     own_company: str | None = None
+    profile: str | None = None            # 構成（config/profiles/ の ID）。無ければ設定の既定
     scope: Scope = Scope()
     assumptions: list[str] = []
     source_options: dict[str, Any] = {}
@@ -153,10 +154,12 @@ class Label(Model):
     include: str = ""
     exclude: str = ""
     seed: str | None = None
+    group: str | None = None              # 課題の種類（性能／コスト／量産性など）。P-17 が使う
 
 
 class Taxonomy(Model):
-    axes: dict[str, list[Label]]
+    axes: dict[str, list[Label]]          # problem／solution／application と、あれば custom（テーマ固有の軸）
+    custom_axis: str | None = None        # テーマ固有の軸の名前（「工程」など）。axes.custom があるときに書く
 
 
 class Judgement(Model):
@@ -175,6 +178,7 @@ class LabelRow(Model):
     problem: list[str] = []
     solution: list[str] = []
     application: list[str] = []
+    custom: list[str] = []                # テーマ固有の軸のラベル（分類の定義にあるときだけ）
     confidence: float = 0.5
 
 
@@ -203,8 +207,15 @@ class PatentFindings(Model):
 
 
 # --- P5 ---
+class Support(Model):
+    """ステップの補助の図（または表）。主張に対する役割を必ず付ける。"""
+    id: str = Field(min_length=3)
+    role: Literal["裏づけ", "内訳", "留意"]
+    text: str = Field(min_length=1)       # 1 行の読み
+
+
 class Block(Model):
-    type: Literal["p", "figure", "table", "box", "list"]
+    type: Literal["p", "figure", "table", "box", "list", "step"]
     text: str = ""
     id: str = ""
     title: str = ""
@@ -213,6 +224,13 @@ class Block(Model):
     columns: list[str] = []
     rows: list[list[Any]] = []
     layer: Literal["fact", "interpretation", "implication"] | None = None
+    # --- type が step のとき（俯瞰版の「問いの連鎖」。title が主張、note が主図の図注） ---
+    no: int | None = None                 # ステップの番号（1〜5）
+    question: str = ""                    # このステップの問い
+    main: str = ""                        # 主図の ID
+    paras: list["Block"] = []             # 事実と解釈の段落（type は p）
+    supports: list[Support] = []          # 補助の図・表
+    next: str = ""                        # 次の問い（最後のステップは空）
 
 
 class Chapter(Model):

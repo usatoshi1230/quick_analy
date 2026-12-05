@@ -15,7 +15,7 @@ import yaml
 
 from .analyze import analyze
 from .check import run_check
-from .common import N_ITEMS, REQUIRED_N, Run, read_json, read_jsonl, write_json, write_jsonl
+from .common import N_ITEMS, REQUIRED_N, Run, load_profile, load_settings, read_json, read_jsonl, write_json, write_jsonl
 from .ingest import doc_key, ingest
 from .render import render, render_brief
 from .sample import sample
@@ -38,6 +38,21 @@ PLAYERS = [
 PROBLEMS = ["イオン伝導度の向上", "界面抵抗の低減", "耐湿性・安全性の確保", "量産性の向上", "コストの低減"]
 SOLUTIONS = ["組成の最適化", "粒子の微細化", "被覆層の形成", "湿式合成プロセス", "成形・積層の工夫", "製造装置の改良"]
 APPS = ["車載用電池", "民生機器用電池", "定置用蓄電", "ウェアラブル・小型機器"]
+# 俯瞰版で使う：課題の種類と、テーマ固有の軸（工程）。工程は、解決手段ごとの重みと年から割り当てる
+PROBLEM_GROUP = {"イオン伝導度の向上": "性能", "界面抵抗の低減": "性能", "耐湿性・安全性の確保": "信頼性・安全",
+                 "量産性の向上": "量産性", "コストの低減": "コスト"}
+PROCESSES = ["原料合成", "粉砕・分級", "表面処理", "成形・シート化", "セル組立", "評価・検査"]
+PROCESS_WEIGHT = {"組成の最適化": [6, 1, 1, 1, 0.5, 1], "粒子の微細化": [1, 6, 1, 1, 0.5, 0.5], "被覆層の形成": [1, 1, 6, 1, 1, 0.5],
+                  "湿式合成プロセス": [5, 2, 1, 1, 0.5, 0.5], "成形・積層の工夫": [0.5, 0.5, 1, 5, 3, 0.5],
+                  "製造装置の改良": [1, 1.5, 1, 3, 2, 2]}
+
+
+def _process(d: dict) -> str:
+    """文献ごとの工程（架空）。文献の通し番号だけで決まるので、何度作っても同じになる。"""
+    w = list(PROCESS_WEIGHT[d["solution"]])
+    if d["year"] >= 2019:
+        w = [w[0], w[1], w[2], w[3] * 1.6, w[4] * 2.2, w[5] * 1.5]
+    return random.Random(f"proc-{d['pub']}").choices(PROCESSES, weights=w)[0]
 Y0, Y1, SEARCHED = 2008, 2026, "2026-11-20"
 
 
@@ -108,8 +123,9 @@ def _src(url: str, title: str, publisher: str, ptype: str, published: str | None
             "accessed": "2026-11-20", "excerpt": "（デモ用の架空の抜粋）", **kw}
 
 
-def write_nonpatent(run: Run) -> None:
+def write_nonpatent(run: Run, profile: str = "simple") -> None:
     write_json(run.request / "brief.json", {
+        "profile": profile,
         "schema_version": 1, "theme": THEME, "interpretation": "全固体電池に使う硫化物系の固体電解質（材料と製造方法）",
         "requester_type": "研究開発", "readers": "技術企画の管理職", "background": "次期テーマの候補として検討している（架空）",
         "decision": "探索テーマとして取り上げるかどうか", "core_question": "硫化物系固体電解質は、いま探索テーマとして取り組む価値があるか",
@@ -237,7 +253,7 @@ def write_verification(run: Run) -> dict:
     return result
 
 
-def write_patent_side(run: Run, docs: list[dict]) -> None:
+def write_patent_side(run: Run, docs: list[dict], overview: bool = False) -> None:
     by_key = {doc_key(d["pub"]): d for d in docs}
     scr = read_jsonl(run.patent / "screening_sample.jsonl")
     write_json(run.patent / "screening.json", {"judgements": [
@@ -247,8 +263,16 @@ def write_patent_side(run: Run, docs: list[dict]) -> None:
         return [{"name": n, "definition": f"{n}を主な{prefix}とする出願", "include": "（例）", "exclude": "（例）"} for n in names] \
             + [{"name": "その他", "definition": "上のどれにも当たらないもの"}]
 
-    write_json(run.patent / "taxonomy.json", {"schema_version": 1, "axes": {
-        "problem": labs(PROBLEMS, "課題"), "solution": labs(SOLUTIONS, "解決手段"), "application": labs(APPS, "用途")}})
+    tax = {"schema_version": 1, "axes": {
+        "problem": labs(PROBLEMS, "課題"), "solution": labs(SOLUTIONS, "解決手段"), "application": labs(APPS, "用途")}}
+    if overview:
+        for lab_ in tax["axes"]["problem"]:
+            if lab_["name"] in PROBLEM_GROUP:
+                lab_["group"] = PROBLEM_GROUP[lab_["name"]]
+        tax["custom_axis"] = "工程"
+        tax["axes"]["custom"] = [{"name": n, "definition": f"{n}の工程に関する出願", "include": "（例）", "exclude": "（例）"}
+                                 for n in PROCESSES] + [{"name": "その他", "definition": "上のどれにも当たらないもの"}]
+    write_json(run.patent / "taxonomy.json", tax)
     plan = sample(run, "labeling")
     for i in range(plan["batches"]):
         name = f"batch_{i + 1:03d}.jsonl"
@@ -257,7 +281,8 @@ def write_patent_side(run: Run, docs: list[dict]) -> None:
         for r in rows:
             d = by_key[r["doc_id"]]
             out.append({"doc_id": r["doc_id"], "relevant": "no" if d["noise"] else "yes", "problem": [d["problem"]],
-                        "solution": [d["solution"]], "application": [d["application"]], "confidence": 0.8})
+                        "solution": [d["solution"]], "application": [d["application"]], "confidence": 0.8,
+                        **({"custom": [_process(d)]} if overview else {})})
         write_jsonl(run.patent / "labels" / name, out)
     stats = read_json(run.patent / "corpus_stats.json")
     known = {p[0]: p for p in PLAYERS}
@@ -331,7 +356,122 @@ def write_integration(run: Run) -> None:
                 "open_questions": ["（デモ）市場規模"]}})
 
 
-def write_report(run: Run) -> None:
+def _overview_blocks(run: Run, m: dict, fig, p) -> dict[str, list[dict]]:
+    """俯瞰版の本文：特許分析を 5 つの問いの連鎖（主図＋補助の図）で書く。数値は集計表から取る。"""
+    T = lambda tid: _rows(run, tid)                                           # noqa: E731
+    per, feat = m["period"], m["period"]["recent_feature_from"]
+    t01 = [r for r in T("T-P01") if r["未公開分を含む"] == "False"]
+    t02 = [r for r in T("T-P02") if r["未公開分を含む"] == "False"]
+    t17, t07p, t07s, t07a = T("T-P17"), T("T-P07-problem"), T("T-P07-solution"), T("T-P07-application")
+    t18p, t18s, t18c, t18x, t18cp = (T(f"T-P18-{k}") for k in ("problem", "solution", "custom", "cross", "custom-problem"))
+    t19, t20h, t21, t21r, t22, t22r = T("T-P19"), T("T-P20-hhi"), T("T-P21"), T("T-P21-recent"), T("T-P22"), T("T-P22-rank")
+    t23p, t23c, t24, t25 = T("T-P23-problem"), T("T-P23-custom"), T("T-P24"), T("T-P25")
+    t03, t04, t05t, t05c, t06 = T("T-P03"), T("T-P04"), T("T-P05-type"), T("T-P05-country"), T("T-P06")
+    t09p, t09s, t15, t16 = T("T-P09-problem"), T("T-P09-solution"), T("T-P15-applicants"), T("T-P16")
+    fnum = lambda r, k: float(r[k] or 0)                                      # noqa: E731
+
+    def share17(i: int, typ: str) -> str:
+        w = list(dict.fromkeys(r["区間"] for r in t17))[i]
+        return next(r["構成比(%)"] for r in t17 if r["区間"] == w and r["種類"] == typ)
+
+    w17 = list(dict.fromkeys(r["区間"] for r in t17))
+    up7 = lambda t: max((r for r in t if r["ラベル"] != "その他"), key=lambda r: fnum(r, "増減(pt)"))   # noqa: E731
+    focus = max((r for r in t20h if int(r["件数"]) >= 20), key=lambda r: fnum(r, "構成比の増減(pt)"))
+    big19 = max(t19, key=lambda r: int(r["件数"]))
+    hot19 = max((r for r in t19 if int(r["件数"]) >= 8), key=lambda r: fnum(r, "直近比率(%)"))
+    leader, gainer = t22[0], max(t22, key=lambda r: fnum(r, "増減(pt)"))
+    g23 = [r for r in t23p if r["出願人"] == gainer["出願人"]]
+    g_hi, g_lo = max(g23, key=lambda r: fnum(r, "特化係数")), min(g23, key=lambda r: fnum(r, "特化係数"))
+    rank_g = next((r for r in t22r if r["出願人"] == gainer["出願人"]), None)
+    rank_cols = [k for k in (t22r[0] if t22r else {}) if k != "出願人"]
+    seq = [(k, rank_g[k]) for k in rank_cols if rank_g and rank_g[k]]
+    top_of = lambda t, who: max((r for r in t if r["出願人"] == who and r["ラベル"] != "その他"), key=lambda r: fnum(r, "構成比(%)"))  # noqa: E731
+    l23c = max((r for r in t23c if r["出願人"] == leader["出願人"]), key=lambda r: fnum(r, "特化係数"))
+    cc = max((r for r in t05c if r["期間"] == "後期" and r["国"] not in ("不明", "その他")), key=lambda r: fnum(r, "割合(%)"))
+    ent = lambda per_: next(r["割合(%)"] for r in t05t if r["期間"] == per_ and r["種別"] == "企業")  # noqa: E731
+    open_x = [r for r in t18x if r["区分"] == "参入余地"]
+    held_x = [r for r in t18x if r["区分"] == "先行者の牙城"]
+    open_cp = [r for r in t18cp if r["区分"] == "参入余地"]
+    up25, dn25, big25 = max(t25, key=lambda r: fnum(r, "増減(pt)")), min(t25, key=lambda r: fnum(r, "増減(pt)")), t25[0]
+    cit = [fnum(r, "被引用（年次補正）") for r in t24]
+    hi21 = max(t21, key=lambda r: fnum(r, "増減(pt)"))
+    last02 = t02[-1]
+    fp = focus["課題"]
+    foc19 = max((r for r in t19 if r["課題"] == fp and int(r["件数"]) >= 8), key=lambda r: fnum(r, "直近比率(%)"))
+    note = f"母集団 {m['population']['families']} 件、{per['from']}〜{per['to']} 年"
+
+    def step(no, question, claim, main, paras, supports, nxt=""):
+        return {"type": "step", "no": no, "question": question, "title": claim, "main": main, "note": note, "paras": paras,
+                "supports": [{"id": i, "role": r, "text": t} for i, r, t in supports], "next": nxt}
+
+    s1 = step(1, "どの段階にあるか", "出願は増え続け、競争の焦点は性能から量産性へ移り始めている（デモ）", "F-P01",
+              [p(f"出願は {t01[0]['年']} 年の {t01[0]['件数']} 件から {t01[-1]['年']} 年の {t01[-1]['件数']} 件に増えた [T-P01]。"),
+               p("（デモ）技術の骨格が固まり、作り方の競争に入りつつあるとみられる [T-P17]。", "interpretation")],
+              [("F-P02b", "裏づけ", f"出願人の数も {t02[0]['出願人数']} から {last02['出願人数']} に増え、参入が続いている [T-P02]。"),
+               ("F-P17", "内訳", f"課題のうち「性能」の比率は {w17[0]} 年の {share17(0, '性能')}% から {w17[-1]} 年の {share17(-1, '性能')}% に下がり、"
+                                 f"「量産性」は {share17(0, '量産性')}% から {share17(-1, '量産性')}% に上がった [T-P17]。"),
+               ("F-P02a", "裏づけ", f"{last02['年']} 年に出願した {last02['出願人数']} 者のうち、{last02['新規参入']} 者が新規参入だった [T-P02]。"),
+               ("F-P05-type", "裏づけ", f"企業が占める割合は、前期が {ent('前期')}%、後期が {ent('後期')}% である [T-P05-type]。")],
+              "では、いま出願が寄っているのは、どの課題か。")
+    s2 = step(2, "いま、どの課題に出願が寄っているか",
+              f"出願は「{t18p[0]['領域']}」などに寄り、「{t18p[-1]['領域']}」は一巡した（デモ）", "F-P18-problem",
+              [p(f"{feat} 年以降の出願が占める割合は、「{t18p[0]['領域']}」が {t18p[0]['直近比率(%)']}%、「{t18p[-1]['領域']}」が {t18p[-1]['直近比率(%)']}% である [T-P18-problem]。"),
+               p(f"（デモ）なかでも「{fp}」は、規模と伸びの両方で中心にあるとみられる [T-P20-hhi]。", "interpretation")],
+              [("F-P07-problem", "裏づけ", f"前期と後期の構成比で見ても、「{up7(t07p)['ラベル']}」が {up7(t07p)['前期の構成比(%)']}% から {up7(t07p)['後期の構成比(%)']}% に伸びた [T-P07-problem]。"),
+               ("F-P18-solution", "内訳", f"解決手段では「{t18s[0]['領域']}」が最も直近に寄っている（{t18s[0]['直近比率(%)']}%）[T-P18-solution]。"),
+               ("F-P18-custom", "内訳", f"工程では「{t18c[0]['領域']}」が最も直近に寄っている（{t18c[0]['直近比率(%)']}%）[T-P18-custom]。"),
+               ("F-P25-slope", "裏づけ", f"工程の構成比は、「{dn25['工程']}」が {dn25['それ以前の構成比(%)']}% から {dn25['直近の構成比(%)']}% に下がり、"
+                                       f"「{up25['工程']}」が {up25['それ以前の構成比(%)']}% から {up25['直近の構成比(%)']}% に上がった [T-P25]。"),
+               ("F-P07-solution", "内訳", f"解決手段の構成比は、「{up7(t07s)['ラベル']}」が {up7(t07s)['前期の構成比(%)']}% から {up7(t07s)['後期の構成比(%)']}% に伸びた [T-P07-solution]。")],
+              f"その「{fp}」は、どう解かれようとしているか。")
+    s3 = step(3, "その課題は、どう解かれようとしているか",
+              f"「{fp}」の解き方はまだ固まっておらず、「{foc19['解決手段']}」が直近に寄っている（デモ）", "F-P19",
+              [p(f"件数が最も多い組み合わせは「{big19['課題']} × {big19['解決手段']}」の {big19['件数']} 件で、直近比率が最も高いのは"
+                 f"「{hot19['課題']} × {hot19['解決手段']}」の {hot19['直近比率(%)']}% である [T-P19]。"),
+               p(f"「{fp}」の解決手段の集中度は {focus['集中度（前期）']} から {focus['集中度（後期）']} に変わった [T-P20-hhi]。"),
+               p("（デモ）方式の競争が続いており、後から入っても解き方で差を付けられる余地があるとみられる [T-P20-hhi]。", "interpretation")],
+              [("F-P20-focus", "内訳", f"「{fp}」だけを取り出すと、首位の解決手段は前期が{focus['前期の首位']}（{focus['前期の首位の割合(%)']}%）、"
+                                       f"後期が{focus['後期の首位']}（{focus['後期の首位の割合(%)']}%）である [T-P20-hhi]。"),
+               ("F-P21-recent", "内訳", f"{feat} 年以降に限ると、最も伸びた組み合わせは「{t21r[0]['課題']} × {t21r[0]['解決手段']}」（{t21r[0]['増減(pt)']}pt、{t21r[0]['直近の件数']} 件）である [T-P21-recent]。"),
+               ("F-P21", "裏づけ", f"前期から後期に最も増えた組み合わせは「{hi21['課題']} × {hi21['解決手段']}」（{hi21['増減(pt)']}pt）である [T-P21]。"),
+               ("F-P20", "留意", "ほかの課題では事情が違う。" + "、".join(f"「{r['課題']}」は{r['読み']}" for r in t20h if r["課題"] != fp and r["読み"]) + " [T-P20-hhi]。")],
+              "この領域を、誰が押さえているか。")
+    s4 = step(4, "その領域を、誰が押さえているか",
+              f"首位の{leader['出願人']}は割合を落とし、{gainer['出願人']}が追い上げている（デモ）", "F-P22",
+              [p(f"{leader['出願人']}は全期間で {leader['全期間の割合(%)']}% を占めるが、直近の割合の増減は {leader['増減(pt)']}pt である [T-P22]。"
+                 f"{gainer['出願人']}は {gainer['増減(pt)']}pt で、最も割合を伸ばした [T-P22]。"),
+               p(f"（デモ）{gainer['出願人']}は、伸びている課題に絞って出願を集めているとみられる [T-P23-problem]。", "interpretation")],
+              [("F-P04", "裏づけ", f"上位 3 社が出願に占める割合は、{t04[1]['期間']} 年の {t04[1]['上位3社の割合(%)']}% から {t04[-1]['期間']} 年の {t04[-1]['上位3社の割合(%)']}% に変わった [T-P04]。"),
+               ("F-P22-rank", "裏づけ", (f"{gainer['出願人']}の順位は、{seq[0][0]} 年の {seq[0][1]} 位から {seq[-1][0]} 年の {seq[-1][1]} 位に変わった [T-P22-rank]。"
+                                       if seq else "（デモ）順位の入れ替わりは表のとおりである [T-P22-rank]。")),
+               ("F-P23-problem", "内訳", f"{gainer['出願人']}の特化係数は「{g_hi['ラベル']}」が {g_hi['特化係数']}、「{g_lo['ラベル']}」が {g_lo['特化係数']} である [T-P23-problem]。"),
+               ("F-P09-problem", "内訳", f"{gainer['出願人']}の出願の {top_of(t09p, gainer['出願人'])['構成比(%)']}% は「{top_of(t09p, gainer['出願人'])['ラベル']}」である [T-P09-problem]。"),
+               ("F-P09-solution", "内訳", f"{leader['出願人']}の出願の {top_of(t09s, leader['出願人'])['構成比(%)']}% は「{top_of(t09s, leader['出願人'])['ラベル']}」である [T-P09-solution]。"),
+               ("F-P16", "内訳", f"課題と解決手段の構成が最も近いのは、{t16[0]['出願人A']}と{t16[0]['出願人B']}（類似度 {t16[0]['類似度']}）である [T-P16]。"),
+               ("F-P23-custom", "内訳", f"{leader['出願人']}は、工程では「{l23c['ラベル']}」に厚い（特化係数 {l23c['特化係数']}）[T-P23-custom]。"),
+               ("F-P15", "留意", f"存続中の件数が最も多いのは{t15[0]['出願人']}で、全 {t15[0]['全件数']} 件のうち {t15[0]['存続中の件数']} 件である [T-P15-applicants]。"),
+               ("F-P24", "留意", f"上位の出願人の被引用数（同じ年の平均＝1.0）は {min(cit)}〜{max(cit)} の範囲にあり、件数の多い出願人が質でも抜けているとは言えない [T-P24]。")],
+              "では、伸びていて、まだ誰も押さえていない領域はどこか。")
+    s5 = step(5, "伸びていて、まだ押さえられていない領域はどこか",
+              f"直近に寄っていて上位に固まっていない領域は {len(open_x)} つあり、筆頭は「{open_x[0]['領域']}」である（デモ）", "F-P18-cross",
+              [p(f"「{open_x[0]['領域']}」は、出願の {open_x[0]['直近比率(%)']}% が {feat} 年以降で、上位 3 社の割合は {open_x[0]['上位3社の割合(%)']}% にとどまる [T-P18-cross]。"
+                 + (f"一方、「{held_x[0]['領域']}」は直近比率が {held_x[0]['直近比率(%)']}% と高いが、上位 3 社が {held_x[0]['上位3社の割合(%)']}% を占める [T-P18-cross]。" if held_x else "")),
+               p("（デモ）前者は参入の余地がある領域、後者は先行者と正面から競うことになる領域と読める [T-P18-cross]。手薄な領域が未着手なのか価値が無いのかは、特許だけでは区別できない。", "interpretation")],
+              [("F-P18-custom-problem", "内訳", (f"工程で見ると、「{open_cp[0]['領域']}」が直近に寄っていて分散している（直近比率 {open_cp[0]['直近比率(%)']}%、上位 3 社 {open_cp[0]['上位3社の割合(%)']}%）[T-P18-custom-problem]。"
+                                                 if open_cp else "（デモ）工程 × 課題では、参入余地に当たる領域は無い [T-P18-custom-problem]。")),
+               ("F-P25-mekko", "裏づけ", f"件数が最も多い工程は「{big25['工程']}」（{big25['構成比(%)']}%）で、直近に最も伸びたのは「{up25['工程']}」（{up25['増減(pt)']}pt）である [T-P25]。"),
+               ("T-P21-themes", "内訳", "（デモ）伸びの上位を、誰が動かしているかで見る [T-P21-themes]。")])
+    q4 = [*fig("F-P03", "上位の出願人と、直近の件数"),
+          p(f"件数が最も多い出願人は{t03[0]['出願人']}で {t03[0]['件数']} 件である [T-P03]。"),
+          *fig("F-P05-country", "出願人の国籍の構成"),
+          p(f"後期の出願人の国籍は、{cc['国']} が {cc['割合(%)']}% である [T-P05-country]。"),
+          *fig("F-P06", "公開国の分布"), p(f"公開国は {t06[0]['国']} が最も多く、{t06[0]['割合(%)']}% である [T-P06]。")]
+    q3 = [*fig("F-P07-application", "用途の構成比（前期と後期）"),
+          p(f"用途の構成比は、「{up7(t07a)['ラベル']}」が {up7(t07a)['前期の構成比(%)']}% から {up7(t07a)['後期の構成比(%)']}% に伸びた [T-P07-application]。")]
+    return {"Q2": [s1], "Q3": q3, "Q4": q4, "Q5": [s2, s3], "Q6": [s4, s5]}
+
+
+def write_report(run: Run, overview: bool = False) -> None:
     m = read_json(run.patent / "analysis_manifest.json")
     src = read_json(run.nonpatent / "sources.json")["sources"]
     undated_id = next(s["id"] for s in src if s.get("undated"))
@@ -385,6 +525,11 @@ def write_report(run: Run) -> None:
          [p("（デモ）判断の前提条件のうち、確認できたのは 1 つ、一部が 1 つ、未確認が 1 つである。", "interpretation"),
           {"type": "list", "items": ["（デモ）次の一手 1：界面抵抗の領域の深掘り", "（デモ）次の一手 2：有識者への聞き取り"]}]),
     ]
+    if overview:        # 特許の図は、問いの連鎖（ステップ）に組み直す。非特許の段落と囲みは、そのまま前に置く
+        story = _overview_blocks(run, m, fig, p)
+        plan = [(q, title, [b for b in blocks if b["type"] not in ("figure", "table") and "[T-P" not in b.get("text", "")
+                            and "[F-P" not in b.get("text", "")] + story.get(q, []) if q in story else blocks)
+                for q, title, blocks in plan]
     chapters = [{"no": i + 1, "q": q, "title": title, "answer": "（デモ）この章の答えを 2〜3 行で書く。", "blocks": blocks,
                  "caveat": "（デモ）架空のデータに基づく。"} for i, (q, title, blocks) in enumerate(plan)]
     write_json(run.report / "report.json", {
@@ -406,14 +551,15 @@ def write_report(run: Run) -> None:
         "appendix": {"A": [p("（デモ）調査の方法をここに書く。")], "G": [p("（デモ）この資料は架空のデータで作ったデモである。")]}})
 
 
-def build(run_dir: str | Path, patentsight: bool = True, pdf: bool = True) -> dict:
-    """デモを最初から最後まで通す。各フェーズの検査結果を返す。"""
+def build(run_dir: str | Path, patentsight: bool = True, pdf: bool = True, profile: str | None = None) -> dict:
+    """デモを最初から最後まで通す。各フェーズの検査結果を返す。profile を指定しなければ設定の既定を使う。"""
     run = Run(run_dir)
     run.ensure()
+    prof = load_profile(profile or load_settings().get("default_profile") or "simple")
     rng = random.Random(7)
     docs = _patents(rng)
     out: dict = {"run": str(run.dir)}
-    write_nonpatent(run)
+    write_nonpatent(run, prof["id"])
     out["P0"] = run_check(run, "P0")
     out["sources"] = grade_candidates(run)
     write_findings(run)
@@ -425,13 +571,14 @@ def build(run_dir: str | Path, patentsight: bool = True, pdf: bool = True) -> di
     out["ingest"] = ingest(run)
     sample(run, "screening")
     sample(run, "taxonomy")
-    write_patent_side(run, docs)
-    out["manifest"] = analyze(run)
+    overview = prof["report"]["storyline"]
+    write_patent_side(run, docs, overview)
+    out["manifest"] = analyze(run, profile=prof["id"])
     write_patent_findings(run)
     out["P3"] = run_check(run, "P3")
     write_integration(run)
     out["P4"] = run_check(run, "P4")
-    write_report(run)
-    out["render"] = render(run, pdf=pdf)
+    write_report(run, overview)
+    out["render"] = render(run, pdf=pdf, profile=prof["id"])
     out["P5"] = run_check(run, "P5")
     return out

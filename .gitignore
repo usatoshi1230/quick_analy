@@ -5,3 +5,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .DS_Store
+
+# 更新ツール（update.bat）の退避先と記録
+_backup/
+.qa_update.json
+*.new

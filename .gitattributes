@@ -1,0 +1,2 @@
+# バッチは Windows の改行（CRLF）のまま保存する
+*.bat -text

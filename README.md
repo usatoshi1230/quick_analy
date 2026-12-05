@@ -55,6 +55,53 @@ Claude Code をこのフォルダで開き、依頼文かテーマを渡しま�
 uv run qa demo
 ```
 
+## レポートの構成（プロファイル）
+
+レポートの構成は、名前の付いた「プロファイル」で切り替えます。
+
+| プロファイル | ID | 内容 |
+|---|---|---|
+| 簡易版 | `simple` | 版 0.3 までの構成。分析は P-01〜P-16。問いごとの章に、図を 1〜3 点置く |
+| 俯瞰版 | `overview` | P-17〜P-25 を足し、特許分析を 5 つの問いの連鎖（主図＋補助の図）で書く。既存の図はすべて本文に置く |
+
+```bash
+uv run qa profiles
+```
+
+- 既定は [config/normalize.yaml](config/normalize.yaml) の `default_profile`（いまは俯瞰版）です。
+- 依頼ごとに変えるときは、`brief.json` の `profile` に ID を書きます。
+- 俯瞰版で集計した実行フォルダは、`uv run qa render <run> --profile simple` で簡易版の体裁でも出せます（本文は `report.json` を簡易版の形で書いたものが要ります）。
+- プロファイルは [config/profiles/](config/profiles/) の 1 ファイルが 1 つです。ファイルを足せば、別の構成を作れます。
+- 版 0.3 の状態には、git のタグ `quick-analy-v0.3` を付けてあります。
+
+デモは、プロファイルを指定して通せます。
+
+```bash
+uv run qa demo --id demo-simple --profile simple
+```
+
+## 更新のしかた（Windows）
+
+GitHub からダウンロードして使っているフォルダは、`update.bat` で最新版に更新できます。git は要りません（ZIP でダウンロードしたフォルダでも使えます）。
+
+1. 初回だけ、GitHub の [update.bat](https://github.com/usatoshi1230/quick_analy/blob/main/update.bat) をダウンロードして、quick_analy のフォルダ（`qa` フォルダがある場所）に置きます。
+2. `update.bat` をダブルクリックします。変わるファイルの一覧が出るので、`y` で進めます。
+
+| 実行のしかた | すること |
+|---|---|
+| `update.bat` | 最新版に更新する |
+| `update.bat --dry-run` | 何が変わるかだけを表示する（何も変えない） |
+| `update.bat --ref <タグ名>` | 版を指定して更新する |
+| `update.bat --rollback` | 直前の更新を取り消す |
+
+- **実行フォルダ（`runs\`）には触りません。**
+- 入れ替えるファイルは、先に `_backup\<日時>\` に退避します。`--rollback` で、更新前とまったく同じ状態に戻ります。
+- `config\` の設定ファイルは、手元で直してあれば上書きしません。新しい版を `<名前>.new` として横に置くので、見比べて必要な行を移してください。
+- 更新のあと、ライブラリの入れ直し（`uv sync`）と、構成の一覧の表示までを自動で行います。
+- 社内のプロキシでダウンロードできないときは、ブラウザで ZIP をダウンロードして、`update.bat --zip <ZIP のパス>` で渡せます。
+
+Mac・Linux では、`uv run --no-project python tools/update.py` で同じことができます。
+
 ## 出願リストについて
 
 `inbox/` に置くリストは、Patentfield の出力のままで構いません（CSV か Excel）。列は自動で判別します。CSV は UTF-8 で保存してください。Shift_JIS で保存すると、韓国語や簡体字の出願人名が「?」に置き換わり、名寄せできなくなります。
@@ -87,9 +134,10 @@ uv run qa demo
 | `uv run qa verify fix\|drop <run> <ID>` | 照合でずれが見つかった所見を、直すか落とす |
 | `uv run qa ingest <run>` | 出願リストを取り込む |
 | `uv run qa sample <run> screening\|taxonomy\|labeling` | エージェントに読ませる文献を抽出する |
-| `uv run qa analyze <run>` | 集計と作図 |
+| `uv run qa profiles` | レポートの構成（プロファイル）の一覧 |
+| `uv run qa analyze <run>` | 集計と作図（`--profile` で構成を指定） |
 | `uv run qa check <run> P0〜P5` | 品質基準の検査 |
-| `uv run qa render <run>` | HTML と PDF を出力する（`--brief` で速報） |
+| `uv run qa render <run>` | HTML と PDF を出力する（`--brief` で速報、`--profile` で構成を指定） |
 | `uv run qa demo` | 架空のデータで全工程を通す |
 
 ## テスト

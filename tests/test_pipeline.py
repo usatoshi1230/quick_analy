@@ -16,7 +16,7 @@ def _fails(results):
 
 @pytest.fixture(scope="module")
 def demo(tmp_path_factory):
-    out = build(tmp_path_factory.mktemp("runs") / "demo", patentsight=True, pdf=False)
+    out = build(tmp_path_factory.mktemp("runs") / "demo", patentsight=True, pdf=False, profile="simple")
     return Run(out["run"]), out
 
 
@@ -62,7 +62,7 @@ def test_required_analyses_ran(demo):
 
 
 def test_patentfield_only_falls_back(tmp_path):
-    out = build(tmp_path / "pf", patentsight=False, pdf=False)
+    out = build(tmp_path / "pf", patentsight=False, pdf=False, profile="simple")
     st = out["ingest"]
     assert not st["usable"]["applicant_country"] and st["count_unit"].startswith("公報")
     assert "推定" in out["manifest"]["analyses"]["P-05"]["note"]

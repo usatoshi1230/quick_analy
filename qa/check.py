@@ -12,8 +12,8 @@ import unicodedata
 from datetime import date
 from pathlib import Path
 
-from .common import (AXES, N_ITEMS, OTHER, P_ANALYSES, QUESTIONS, REQUIRED_N, X_ITEMS, QaError, Run, load_settings,
-                     read_json, write_json)
+from .common import (AXES, N_ITEMS, OTHER, P_ANALYSES, PROFILES, QUESTIONS, REQUIRED_N, X_ITEMS, QaError, Run,
+                     load_settings, read_json, report_profile, write_json)
 from .models import (ApplicantProfiles, Brief, Entities, Findings, Hypotheses, PatentFindings, Query, Report,
                      Screening, Taxonomy, validate)
 from .sources import classify, load_policy
@@ -60,6 +60,9 @@ def check_p0(run: Run) -> list[dict]:
     if brief:
         bad = [q for q in brief.focus if q not in QUESTIONS or q in ("Q0",)]
         c.add("重点論点", not bad, f"論点の番号が正しくない：{_short(bad)}（Q1〜Q8 から選ぶ）")
+        have = sorted(p.stem for p in PROFILES.glob("*.yaml"))
+        c.add("構成（プロファイル）", brief.profile is None or brief.profile in have,
+              f"profile「{brief.profile}」が config/profiles/ に無い（あるもの：{_short(have)}）")
     c.add("依頼文の保存", (run.request / "request.md").exists(), "00_request/request.md が無い", warn=True)
     return c.results
 
@@ -366,7 +369,68 @@ def report_texts(report: Report) -> list[tuple[str, str]]:
                 texts.append((where, b.text))
             for it in b.items:
                 texts.append((where, it))
+            if b.type == "step":
+                texts += [(f"第 {ch.no} 章 問い {b.no}", p.text) for p in b.paras if p.text]
+                texts += [(f"第 {ch.no} 章 問い {b.no} 補助 {s.id}", s.text) for s in b.supports]
     return texts
+
+
+def body_figures(report: Report) -> list[tuple[int, str]]:
+    """本文に置かれた図を（章、ID）で返す。ふつうの図、ステップの主図、補助の図。重複もそのまま。"""
+    out = []
+    for ch in report.chapters:
+        for b in ch.blocks:
+            if b.type == "figure":
+                out.append((ch.no, b.id))
+            elif b.type == "step":
+                out += [(ch.no, b.main)] + [(ch.no, s.id) for s in b.supports if not s.id.startswith("T-")]
+    return out
+
+
+def check_storyline(c: Checker, report: Report, prof: dict, items: dict, figures: set[str], tables: set[str]) -> None:
+    """プロファイルの決まり（仕様書 2.9、5.5）：問いの連鎖、図の重複、本文に置く図、1 章の図の数。"""
+    rep = prof["report"]
+    shown = body_figures(report)
+    ids = [f for _, f in shown]
+    dup = sorted({f for f in ids if ids.count(f) > 1})
+    c.add("図の重複", not dup, f"同じ図を本文に 2 回置いている：{_short(dup)}")
+    steps = [(ch.no, b) for ch in report.chapters for b in ch.blocks if b.type == "step"]
+    if rep["storyline"]:
+        nos = [b.no for _, b in steps]
+        c.add("問いの連鎖", nos == [1, 2, 3, 4, 5], f"ステップは 1〜5 の順に 5 つ置く（いま {nos}）")
+        bad = []
+        for _, b in steps:
+            lack = []
+            if not b.title.strip() or not b.question.strip():
+                lack.append("問いか主張が無い")
+            if b.main not in figures:
+                lack.append(f"主図 {b.main or '（空）'} が無い")
+            if not any(p.layer == "fact" for p in b.paras) or not any(p.layer == "interpretation" for p in b.paras):
+                lack.append("事実と解釈の段落がそろっていない")
+            if not b.supports:
+                lack.append("補助の図が無い")
+            ghost = [s.id for s in b.supports if s.id not in figures and s.id not in tables]
+            if ghost:
+                lack.append(f"補助の図・表が存在しない：{_short(ghost)}")
+            if b.no != 5 and not b.next.strip():
+                lack.append("次の問いが無い")
+            if lack:
+                bad.append(f"問い {b.no}（{'、'.join(lack)}）")
+        c.add("ステップの中身", not bad, "；".join(bad))
+        loose = [f"問い {b.no}" for _, b in steps if not EVIDENCE.search(" ".join(p.text for p in b.paras))]
+        c.add("ステップの根拠", not loose, f"主図や表の根拠 ID が、事実の段落に無い：{_short(loose)}", warn=True)
+    elif steps:
+        c.add("問いの連鎖", False, f"プロファイル「{prof['name']}」はステップを使わない構成。ふつうの図と段落で書く", warn=True)
+    sup = rep.get("supersedes") or {}
+    missing = []
+    for pid in rep.get("must_show") or []:
+        if items.get(pid, {}).get("run"):
+            missing += [f["id"] for f in items[pid]["figures"] if f["id"] not in ids and sup.get(f["id"]) not in ids]
+    c.add("本文に置く図", not missing, f"このプロファイルで本文に置くと決めた図が、本文に無い：{_short(missing, 12)}")
+    limit = int(rep.get("figures_per_chapter", 3))
+    per = {no: sum(1 for n, _ in shown if n == no) for no in {n for n, _ in shown}}
+    over = [f"第 {no} 章（{n} 点）" for no, n in sorted(per.items()) if n > limit]
+    c.add("1 章の図の数", not over, f"目安の {limit} 点を超えている：{_short(over)}", warn=True)
 
 
 def check_p5(run: Run) -> list[dict]:
@@ -425,11 +489,13 @@ def check_p5(run: Run) -> list[dict]:
                 share.append(where)
     for cl in [*report.summary.answer, *report.summary.pillars, report.summary.stage, report.summary.competition]:
         all_ids += cl.evidence + EVIDENCE.findall(cl.text)
-    fig_blocks = [b.id for ch in report.chapters for b in ch.blocks if b.type == "figure"]
+    fig_blocks = [f for _, f in body_figures(report)]
     rate = have / need if need else 1.0
     c.add("根拠 ID の付与", rate >= 0.9, f"数値・固有名詞を含む文 {need} のうち {have} に根拠 ID（{rate:.0%}）。無い文の例：{_short(lacking, 5)}")
     ghost = sorted({i for i in all_ids if not i.startswith("L-") and not exists(i)} | {f for f in fig_blocks if f not in figures})
     c.add("根拠 ID の参照先", not ghost, f"存在しない出典・表・図・文献：{_short(ghost)}")
+    prof = report_profile(run)
+    check_storyline(c, report, prof, {p: i for p, i in items.items() if p in prof["analyses"]}, figures, tables)
     c.add("情報源の除外（レポート）", not leads_cited, f"手がかり（C）を引用している：{_short(sorted(set(leads_cited)))}")
 
     weak = []
@@ -466,7 +532,8 @@ def check_p5(run: Run) -> list[dict]:
     c.add("PDF の出力", (run.report / "report.pdf").exists(), meta.get("pdf_error") or "report.pdf が無い")
     pages = meta.get("body_pages")
     if pages is not None:
-        c.add("本文のページ数", 10 <= pages <= 13, f"本文 {pages} ページ（目安は 10〜13 ページ）", warn=True)
+        lo, hi = prof["report"]["body_pages"]
+        c.add("本文のページ数", lo <= pages <= hi, f"本文 {pages} ページ（「{prof['name']}」の目安は {lo}〜{hi} ページ）", warn=True)
     return c.results
 
 

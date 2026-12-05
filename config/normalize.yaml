@@ -1,6 +1,9 @@
 # 正規化と集計の設定（docs/agent_spec.md 4.5）。閾値はすべて初期値で、試行後に見直す。
 version: 1
 
+# --- 構成（プロファイル）：config/profiles/<ID>.yaml。依頼ごとに brief.json の profile で変えられる ---
+default_profile: overview
+
 # --- 取込 ---
 family_priority: [JP, US, EP, WO]     # ファミリーの代表にする公報の国の優先順
 max_families: 3000                    # 取込の上限
@@ -111,3 +114,18 @@ profile_applicants: 30                # 国籍・種別をエージェントが�
 screening_sample: 40                  # 母集団の点検に使う件数
 taxonomy_sample: 120                  # 分類軸の定義に使う件数
 batch_size: 50                        # ラベル付けの束の件数
+
+# --- 俯瞰版で足す分析（P-17〜P-25） ---
+opp_min_docs: 10                      # P-18：機会マップに出す領域の件数の下限（課題、解決手段、固有の軸）
+opp_min_docs_cross: 8                 # P-18：同じく、組み合わせ（課題 × 解決手段など）の下限
+opp_label_max: 8                      # P-18：領域がこの数を超えたら、名前の代わりに番号を振る
+opp_max_numbers: 9                    # P-18：番号を振る領域の上限
+recent_mark_pt: 5                     # P-19：直近比率が全体の平均からこの pt 以上離れたセルに印を付ける
+recent_mark_min_docs: 5               # P-19：この件数に満たないセルには直近比率を書かない
+converge_hhi: 300                     # P-20：解決手段の集中度（HHI）の差がこれを超えたら「収れん」「分散」と読む
+focus_min_docs: 20                    # P-20：中心の課題として取り出す課題の件数の下限
+position_applicants: 12               # P-22：ポジショニングの図に出す出願人数
+rank_applicants: 8                    # P-22：順位の入れ替わりに出す出願人数
+rta_applicants: 8                     # P-23・P-24：特化係数と比較表に出す出願人数
+rta_min_docs: 20                      # P-23：ラベル付きの文献がこの件数以上の出願人だけを対象にする
+slope_threshold_pt: 1.5               # P-25：構成比がこの pt 以上動いたものに色を付ける

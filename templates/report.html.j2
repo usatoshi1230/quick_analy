@@ -9,6 +9,9 @@
 </style>
 </head>
 <body>
+{% macro render_key(key) %}
+{% if key %}<ol class="key">{% for no, name, color in key %}<li><span class="no" style="background:{{ color }}">{{ no }}</span>{{ name }}</li>{% endfor %}</ol>{% endif %}
+{% endmacro %}
 {% macro render_blocks(blocks) %}
 {% for b in blocks %}
 {% if b.type == "p" %}
@@ -20,9 +23,35 @@
 {% elif b.type == "figure" %}
 <figure id="fig-{{ b.id }}">
   {% if b.title %}<div class="t">{{ b.title }}</div>{% endif %}
-  <div class="frame">{{ b.svg }}</div>
+  <div class="frame">{{ b.svg }}{{ render_key(b.key) }}</div>
   <figcaption>{{ b.id }}{% if b.note %}｜{{ b.note }}{% endif %}</figcaption>
 </figure>
+{% elif b.type == "step" %}
+<div class="step" id="step-{{ b.no }}">
+  <div class="sq">問い {{ b.no }}　{{ b.question }}</div>
+  <h3>{{ b.title }}</h3>
+  <figure class="mainfig" id="fig-{{ b.main_id }}">
+    <div class="frame">{{ b.main.svg }}{{ render_key(b.main.key) }}</div>
+    <figcaption>{{ b.main_id }}｜{{ b.main.title }}{% if b.note %}｜{{ b.note }}{% endif %}</figcaption>
+  </figure>
+  {% for p in b.paras %}<p><span class="lay">{{ p.layer }}</span>{{ p.html }}</p>{% endfor %}
+  {% if b.supports %}
+  <div class="sup-h">補助の図</div>
+  <div class="cards">
+    {% for s in b.supports %}
+    <div class="card{% if s.is_table %} wide{% endif %}" id="{% if s.is_table %}sup-{{ s.id }}{% else %}fig-{{ s.id }}{% endif %}">
+      <p class="rd"><span class="role role-{{ {"裏づけ": "a", "内訳": "b", "留意": "c"}[s.role] }}">{{ s.role }}</span>{{ s.html }}</p>
+      {% if s.is_table %}
+      <table><thead><tr>{% for c in s.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for r in s.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+      {% else %}{{ s.svg }}{{ render_key(s.key) }}{% endif %}
+      <div class="cap">{{ s.id }}｜{{ s.title }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if b.next %}<div class="next">次の問い：{{ b.next }}</div>{% endif %}
+</div>
 {% elif b.type == "table" %}
 <div class="tablewrap">
   {% if b.title %}<div class="t">{{ b.title }}</div>{% endif %}
@@ -64,6 +93,14 @@
   </ol>
 </nav>
 
+{% if storyline %}
+<section class="spine" id="spine">
+  <div class="t">特許分析の筋（5 つの問いの答えを、続けて読む）</div>
+  <ol>{% for s in storyline %}<li><a href="#step-{{ s.no }}">{{ s.title }}</a><span class="at">第 {{ s.chapter }} 章</span></li>{% endfor %}</ol>
+  <p class="roles">各ステップは主図 1 枚と補助の図からなる。補助の図の役割：<b class="role role-a">裏づけ</b>同じ主張を別の角度から確かめる　<b class="role role-b">内訳</b>主図の一部を別の軸で掘り下げる　<b class="role role-c">留意</b>主張に条件を付ける</p>
+</section>
+{% endif %}
+
 {% for ch in chapters %}
 <section class="chapter" id="ch{{ ch.no }}">
   <div class="label">第 {{ ch.no }} 章｜{{ ch.question }}</div>
@@ -78,6 +115,7 @@
   <h2>付録 A　調査の方法と範囲</h2>
   {{ render_blocks(appendix_a) }}
   <dl>
+    <dt>レポートの構成</dt><dd>{{ profile.name }}（{{ profile.id }}）。{{ profile.description }}</dd>
     <dt>対象期間</dt><dd>{{ method.period.from }}〜{{ method.period.to }} 年（{{ method.period.last_full_year + 1 if method.period.last_full_year is defined else "" }} 年以降は未公開の出願を含む）</dd>
     <dt>特許データベース</dt><dd>{{ method.db }}（検索日 {{ method.searched_on }}）</dd>
     <dt>非特許の出典</dt><dd>{{ method.n_sources }} 件（日付のある A {{ method.n_a }} 件、B {{ method.n_b }} 件、掲載日不明の当事者の出典 {{ method.n_undated }} 件）。等級をエージェントが判定したもの {{ method.n_llm }} 件</dd>
@@ -127,8 +165,8 @@
   {% for axis, labels in taxonomy.items() %}
   <h3>{{ axis }}</h3>
   <table>
-    <thead><tr><th>ラベル</th><th>定義</th><th>含む例</th><th>含まない例</th><th class="num">件数</th><th class="num">構成比(%)</th></tr></thead>
-    <tbody>{% for l in labels %}<tr><td>{{ l.name }}</td><td>{{ l.definition }}</td><td>{{ l.include }}</td><td>{{ l.exclude }}</td><td class="num">{{ l.count }}</td><td class="num">{{ l.share }}</td></tr>{% endfor %}</tbody>
+    <thead><tr><th>ラベル</th><th>定義</th><th>含む例</th><th>含まない例</th>{% if labels | selectattr("group") | list %}<th>種類</th>{% endif %}<th class="num">件数</th><th class="num">構成比(%)</th></tr></thead>
+    <tbody>{% for l in labels %}<tr><td>{{ l.name }}</td><td>{{ l.definition }}</td><td>{{ l.include }}</td><td>{{ l.exclude }}</td>{% if labels | selectattr("group") | list %}<td>{{ l.group }}</td>{% endif %}<td class="num">{{ l.count }}</td><td class="num">{{ l.share }}</td></tr>{% endfor %}</tbody>
   </table>
   {% endfor %}
 </section>

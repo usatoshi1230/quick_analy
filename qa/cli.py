@@ -123,8 +123,9 @@ def cmd_sample(args) -> int:
 
 def cmd_analyze(args) -> int:
     from .analyze import analyze
-    m = analyze(_run(args.run))
+    m = analyze(_run(args.run), profile=args.profile)
     p, pop = m["period"], m["population"]
+    print(f"構成：{m['profile']['name']}（{m['profile']['id']}）")
     print(f"集計の対象 {pop['families']} 件（ノイズとして除外 {pop['excluded_as_noise']} 件、ラベル付き {pop['labeled']} 件）、"
           f"期間 {p['from']}〜{p['to']} 年（{p['last_full_year'] + 1} 年以降は未公開分を含む）")
     for pid, item in m["analyses"].items():
@@ -151,7 +152,8 @@ def cmd_render(args) -> int:
     if args.brief:
         print(render_brief(run)["html"])
         return 0
-    info = render(run, pdf=not args.no_pdf)
+    info = render(run, pdf=not args.no_pdf, profile=args.profile)
+    print(f"構成：{info['profile']}")
     print(info["html"])
     if "pdf" in info:
         print(f"{info['pdf']}（全 {info['pages']} ページ、本文 {info['body_pages']} ページ、{info['browser']} で出力）")
@@ -243,7 +245,7 @@ def cmd_verify(args) -> int:
 
 def cmd_demo(args) -> int:
     from .demo import build
-    out = build(Path(args.dir) / args.id, patentsight=not args.no_patentsight, pdf=not args.no_pdf)
+    out = build(Path(args.dir) / args.id, patentsight=not args.no_patentsight, pdf=not args.no_pdf, profile=args.profile)
     for phase in ("P0", "P1", "P2", "P3", "P4", "P5"):
         fails = [r for r in out[phase] if r["status"] == "fail"]
         warns = [r for r in out[phase] if r["status"] == "warn"]
@@ -253,6 +255,16 @@ def cmd_demo(args) -> int:
     print(out["render"].get("html", ""))
     print(out["render"].get("pdf", out["render"].get("pdf_error", "")))
     return 1 if any(r["status"] == "fail" for ph in ("P0", "P1", "P2", "P3", "P4", "P5") for r in out[ph]) else 0
+
+
+def cmd_profiles(args) -> int:
+    from .common import list_profiles, load_settings
+    default = load_settings().get("default_profile") or "simple"
+    for p in list_profiles():
+        mark = "（既定）" if p.get("id") == default else ""
+        print(f"{p.get('id')}　{p.get('name')}{mark}：{p.get('description', '')}")
+    print("依頼ごとに変えるときは brief.json の profile に ID を書く。既定は config/normalize.yaml の default_profile。")
+    return 0
 
 
 def cmd_hook(args) -> int:
@@ -273,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
                           ("ingest", cmd_ingest, "出願リストを取り込む"), ("analyze", cmd_analyze, "集計と作図")):
         p = sub.add_parser(name, help=hlp)
         p.add_argument("run")
+        if name == "analyze":
+            p.add_argument("--profile", help="構成（config/profiles/ の ID）。指定しなければ依頼票、設定の既定の順")
         p.set_defaults(fn=fn)
     p = sub.add_parser("sample", help="エージェントに読ませる文献を抽出する")
     p.add_argument("run")
@@ -286,12 +300,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("run")
     p.add_argument("--brief", action="store_true", help="非特許ブリーフ（速報）を出力する")
     p.add_argument("--no-pdf", action="store_true")
+    p.add_argument("--profile", help="構成（config/profiles/ の ID）。指定しなければ集計のときの構成")
     p.set_defaults(fn=cmd_render)
     p = sub.add_parser("demo", help="架空のデータで全工程を通す")
     p.add_argument("--id", default="demo")
     p.add_argument("--dir", default=str(ROOT / "runs"))
     p.add_argument("--no-patentsight", action="store_true", help="Patentfield のリストだけで通す")
     p.add_argument("--no-pdf", action="store_true")
+    p.add_argument("--profile", help="構成（config/profiles/ の ID）。指定しなければ設定の既定")
     p.set_defaults(fn=cmd_demo)
     p = sub.add_parser("merge", help="並行で調べた担当の出力（_work/*.json）を統合する")
     p.add_argument("run")
@@ -311,6 +327,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--groups", type=int, help="plan：担当の数（指定しなければ件数から決める）")
     p.add_argument("--all", action="store_true", help="plan：照合済みの所見もやり直す")
     p.set_defaults(fn=cmd_verify)
+    sub.add_parser("profiles", help="構成（プロファイル）の一覧を表示する").set_defaults(fn=cmd_profiles)
     sub.add_parser("blocked", help="Web 検索で除外するサイトの一覧を表示する").set_defaults(fn=cmd_blocked)
     sub.add_parser("hook", help="Claude Code のフック（標準入力から読む）").set_defaults(fn=cmd_hook)
     args = ap.parse_args(argv)

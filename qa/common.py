@@ -77,11 +77,23 @@ P_ANALYSES: dict[str, tuple[str, bool]] = {
     "P-14": ("自社の位置", False),
     "P-15": ("権利の状態", False),
     "P-16": ("上位出願人どうしの重なり", True),
+    # --- ここから下は、プロファイル「俯瞰版」で使う分析（必須かどうかはプロファイルが決める） ---
+    "P-17": ("競争の焦点の移り変わり（課題の種類）", False),
+    "P-18": ("機会マップ（上位への集中 × 直近比率）", False),
+    "P-19": ("課題 × 解決手段の件数と直近比率", False),
+    "P-20": ("課題別の解決手段の推移と収れん", False),
+    "P-21": ("課題 × 解決手段の増減と直近の注目テーマ", False),
+    "P-22": ("プレイヤのポジショニングと順位の入れ替わり", False),
+    "P-23": ("特化係数（出願人 × 課題／解決手段／固有の軸）", False),
+    "P-24": ("プレイヤ比較表と量 × 質", False),
+    "P-25": ("テーマ固有の軸の構成と推移", False),
 }
 REQUIRED_P = [k for k, (_, req) in P_ANALYSES.items() if req]
 X_ITEMS = ["X-1", "X-2", "X-3", "X-4", "X-5", "X-6", "X-7"]
 AXES = {"problem": "課題", "solution": "解決手段", "application": "用途"}
+CUSTOM = "custom"                 # テーマ固有の軸（工程など）。taxonomy.json に定義があるときだけ使う
 OTHER = "その他"
+PROFILES = CONFIG / "profiles"
 
 
 class Run:
@@ -192,3 +204,44 @@ def load_settings() -> dict:
 
 class QaError(Exception):
     """利用者に見せる形で止めるためのエラー。"""
+
+
+# --- プロファイル（構成の切替。仕様書 2.9） ---
+def list_profiles() -> list[dict]:
+    return [read_yaml(p) for p in sorted(PROFILES.glob("*.yaml"))]
+
+
+def load_profile(name: str) -> dict:
+    path = PROFILES / f"{name}.yaml"
+    prof = read_yaml(path)
+    if not prof:
+        have = "、".join(p.stem for p in sorted(PROFILES.glob("*.yaml")))
+        raise QaError(f"プロファイル「{name}」が無い（config/profiles/ にあるもの：{have}）")
+    unknown = [a for a in prof.get("analyses", []) if a not in P_ANALYSES]
+    if unknown:
+        raise QaError(f"{path.name} に、定義の無い分析がある：{'、'.join(unknown)}")
+    base = [f"P-{i:02d}" for i in range(1, 17) if f"P-{i:02d}" not in prof.get("analyses", [])]
+    if base:
+        raise QaError(f"{path.name} の analyses に、基本の分析（P-01〜P-16）が欠けている：{'、'.join(base)}")
+    prof.setdefault("id", name)
+    prof.setdefault("name", name)
+    prof.setdefault("required", [])
+    rep = prof.setdefault("report", {})
+    rep.setdefault("storyline", False)
+    rep.setdefault("figures_per_chapter", 3)
+    rep.setdefault("body_pages", [10, 13])
+    rep.setdefault("must_show", [])
+    rep.setdefault("supersedes", {})
+    return prof
+
+
+def report_profile(run: "Run", override: str | None = None) -> dict:
+    """出力と検査に使うプロファイル。指定 → 集計のときのもの（analysis_manifest.json）→ 依頼票・設定の既定。"""
+    used = ((read_json(run.patent / "analysis_manifest.json", {}) or {}).get("profile") or {}).get("id")
+    return load_profile(override or used) if (override or used) else profile_of(run)
+
+
+def profile_of(run: "Run", override: str | None = None) -> dict:
+    """使うプロファイル。指定 → 依頼票（brief.json の profile）→ 設定の既定、の順に決める。"""
+    brief = read_json(run.request / "brief.json", {}) or {}
+    return load_profile(override or brief.get("profile") or load_settings().get("default_profile") or "simple")
