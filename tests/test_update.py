@@ -82,3 +82,15 @@ def test_rejects_a_zip_that_is_not_quick_analy(env, tmp_path):
         z.writestr("something/readme.txt", "x")
     with pytest.raises(SystemExit):
         upd.main(["--zip", str(bad), "--yes"])
+
+
+def test_offline_update_from_an_extracted_folder(env, tmp_path):
+    """ネットワークを使わない更新：展開済みの新しい版のフォルダ（--source）から、指定したフォルダ（--target）を更新する。"""
+    upd, root, zpath = env
+    src = tmp_path / "src" / "quick_analy-main"
+    upd.set_target(tmp_path / "somewhere-else")                # --target で切り替わることを確かめるため、いったん外す
+    assert upd.main(["--source", str(src), "--target", str(root), "--yes"]) == 0
+    assert (root / "qa/b.py").exists() and (root / "runs/r1/data.txt").read_text() == "keep me"
+    assert not (src / "_backup").exists() and (root / "_backup").is_dir()      # 退避は、更新した側に作る
+    with pytest.raises(SystemExit):
+        upd.main(["--source", str(root), "--target", str(root), "--yes"])      # 同じフォルダは受け付けない

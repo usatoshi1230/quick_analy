@@ -33,7 +33,10 @@ if errorlevel 1 goto :fail
 echo.
 echo [update] Installing the libraries (uv sync) ...
 uv sync
-if errorlevel 1 goto :fail
+if errorlevel 1 (
+  echo [update] uv sync could not reach the network. Trying offline ...
+  uv sync --offline
+)
 echo.
 uv run qa profiles
 echo.

@@ -7,6 +7,10 @@ git を使わず、GitHub の ZIP を取ってきて、プログラムのファ�
     python tools/update.py --dry-run       何が変わるかだけを表示する
     python tools/update.py --rollback      直前の更新を取り消す
 
+ネットワークにつながらないとき（社内など）は、ブラウザで ZIP をダウンロードして展開し、その中の update_offline.bat を使う。
+中身は次と同じ：
+    python <展開したフォルダ>/tools/update.py --source <展開したフォルダ> --target <いま使っているフォルダ>
+
 守ること：
 - runs/（実行フォルダ）、.venv/、_backup/ には触らない。
 - 入れ替えるファイルと消すファイルは、先に _backup/<日時>/ に退避する。--rollback で元に戻せる。
@@ -21,6 +25,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import urllib.request
@@ -198,22 +203,69 @@ def rollback() -> int:
     return 0
 
 
+def set_target(path: Path) -> None:
+    """更新するフォルダを切り替える（既定は、このファイルがあるフォルダ）。"""
+    global ROOT, BACKUP, STATE
+    ROOT = path
+    BACKUP, STATE = ROOT / "_backup", ROOT / ".qa_update.json"
+
+
+def ask_target() -> Path:
+    print("更新したいフォルダ（いま使っている quick_analy のフォルダ）を指定する。")
+    print("エクスプローラーからフォルダをこの画面にドラッグして、Enter を押すと入力できる。")
+    while True:
+        raw = input("フォルダ：").strip().strip('"').strip("'")
+        if not raw:
+            raise SystemExit("やめた。何も変えていない。")
+        path = Path(raw).expanduser()
+        if (path / "qa").is_dir() and (path / "pyproject.toml").exists():
+            return path.resolve()
+        print(f"quick_analy のフォルダではない（qa フォルダと pyproject.toml が見当たらない）：{path}")
+
+
+def sync_offline() -> None:
+    """ライブラリの入れ直し。ネットワークを使わずに試し、だめなら案内だけ出す（ライブラリが変わっていなければ不要）。"""
+    try:
+        r = subprocess.run(["uv", "sync", "--offline"], cwd=ROOT)
+        ok = r.returncode == 0
+    except OSError:
+        ok = False
+    if not ok:
+        print("\nライブラリの入れ直し（uv sync）は、ネットワークにつながらないため行っていない。"
+              "ライブラリの構成が変わっていなければ、このまま使える。`uv run qa profiles` が動けば問題ない。")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="quick_analy を GitHub の最新版に更新する")
     ap.add_argument("--ref", default="main", help="取ってくる版（ブランチ名かタグ名）。既定は main")
     ap.add_argument("--zip", help="ダウンロード済みの ZIP を使う（ネットワークを使わない）")
+    ap.add_argument("--source", help="展開済みの新しい版のフォルダを使う（ネットワークを使わない）")
+    ap.add_argument("--target", help="更新するフォルダ。既定は、このファイルがあるフォルダ")
+    ap.add_argument("--ask-target", action="store_true", help="更新するフォルダを画面で聞く")
+    ap.add_argument("--sync", action="store_true", help="更新のあと、ネットワークを使わずにライブラリを入れ直す")
     ap.add_argument("--dry-run", action="store_true", help="何が変わるかだけを表示する")
     ap.add_argument("--rollback", action="store_true", help="直前の更新を取り消す")
     ap.add_argument("--yes", action="store_true", help="確認せずに進める")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if args.target:
+        set_target(Path(args.target.strip().strip('"')).expanduser().resolve())
+    elif args.ask_target:
+        set_target(ask_target())
     print(f"フォルダ：{ROOT}")
     if args.rollback:
         return rollback()
     with tempfile.TemporaryDirectory() as tmp:
-        zpath = Path(args.zip).expanduser() if args.zip else fetch(args.ref, Path(tmp) / "src.zip")
-        new = unpack(zpath, Path(tmp) / "src")
+        if args.source:
+            new = Path(args.source.strip().strip('"')).expanduser().resolve()
+            if new == ROOT:
+                raise SystemExit("新しい版のフォルダと、更新するフォルダが同じ。更新したい方（いま使っているフォルダ）を指定する。")
+            if not (new / "qa").is_dir() or not (new / "pyproject.toml").exists():
+                raise SystemExit(f"新しい版のフォルダが quick_analy ではない：{new}")
+        else:
+            zpath = Path(args.zip).expanduser() if args.zip else fetch(args.ref, Path(tmp) / "src.zip")
+            new = unpack(zpath, Path(tmp) / "src")
         print(f"いまの版：{version_of(ROOT)}　→　新しい版：{version_of(new)}")
         todo = plan(new)
         show(todo)
@@ -235,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
         print("\n手元で直してある設定ファイルは上書きしていない。新しい版を「.new」で横に置いたので、見比べて必要な行を移す：")
         for rel in todo["keep"]:
             print(f"  {rel}　←　{rel}.new")
+    if args.sync:
+        sync_offline()
     return 0
 
 
